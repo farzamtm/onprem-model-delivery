@@ -1,14 +1,14 @@
-# Inference Server (Stages 2, 3 and 3.5)
+# Inference Server
 
 The web service that runs **on the customer's server**. It loads one Model Version from a
 local folder and, depending on the model, classifies text (`/v1/model/classifier`, an NLI model such as
 bart-large-mnli) or writes chat answers (`/v1/model/generative`, a language model such as
 Qwen2.5-Instruct) for the customer's own applications.
-What was built and why, with proof: [docs/task2-inference-server.md](../docs/task2-inference-server.md)
-(the server), [docs/task3-docker.md](../docs/task3-docker.md) (the Docker image that downloads
-the model on start) and [docs/task35-zero-downtime-updates.md](../docs/task35-zero-downtime-updates.md)
+What was built and why, with proof: [docs/inference-server.md](../docs/inference-server.md)
+(the server), [docs/docker-model-download.md](../docs/docker-model-download.md) (the Docker image that downloads
+the model on start) and [docs/zero-downtime-updates.md](../docs/zero-downtime-updates.md)
 (switching to a new Model Version without downtime).
-How it fits together, trade-offs and next steps (German, Stage 4): [docs/task4-presentation.md](../docs/task4-presentation.md), slides in [slides/](../slides/).
+How it fits together, trade-offs and next steps: [docs/overview.md](../docs/overview.md), slides in [slides/](../slides/).
 
 ```
 customer's apps ──POST /v1/model/classifier + API Key──► Inference Server (this service)
@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer $K" -H 'Content-Type: application/json' \
   http://127.0.0.1:8000/v1/model/classifier
 ```
 
-## Docker (Stage 3)
+## Docker
 
 The image (`ghcr.io/<owner>/inference-server:<version>`, published on every release) holds no
 model. On start it looks for the configured Model Version in the `/models`
@@ -88,10 +88,10 @@ docker compose logs -f inference      # downloading … every sha256 matches …
 - **Two containers on one volume:** a lock file makes the second wait for the first download,
   then use it.
 - **Locally against the Model Hub from `../hub`:** `docker compose --profile local-hub up` with
-  `INFERENCE_HUB_ALLOW_HTTP=true`. Full checks: `scripts/e2e_task3.sh <model-folder>` (download on
-  start) and `scripts/e2e_task35.sh <model-folder>` (updates without downtime).
+  `INFERENCE_HUB_ALLOW_HTTP=true`. Full checks: `scripts/e2e_download.sh <model-folder>` (download on
+  start) and `scripts/e2e_updates.sh <model-folder>` (updates without downtime).
 
-## Updates without downtime (Stage 3.5)
+## Updates without downtime
 
 Leave `INFERENCE_MODEL_VERSION` (and `INFERENCE_MODEL_DIR`) unset and the server follows the
 **Assigned Version** we set for the customer on the Model Hub (`model-hub assign`, see
@@ -111,7 +111,7 @@ every INFERENCE_UPDATE_INTERVAL_SECONDS (300):
   downloads it. Nothing assigned: exit code 5 with "assign one … or set INFERENCE_MODEL_VERSION".
 - **Restarts** serve the version in `.current` without contacting the Model Hub, then the updater
   checks at once, so a change made while the server was down is picked up.
-- **Upgrading a pinned Stage 3 server:** remove `INFERENCE_MODEL_VERSION`. Without `.current` but
+- **Upgrading a pinned server:** remove `INFERENCE_MODEL_VERSION`. Without `.current` but
   with Model Versions on the volume, the server starts on the newest of them (by the Manifest's
   `created_at`), offline, and then switches to the Assigned Version.
 - **Rollback:** assign the replaced version again. It's still on the volume, so it's only loaded.
@@ -337,7 +337,7 @@ classification code runs without downloading anything. CI: `.github/workflows/in
 - **CPU only:** `torch` comes from the CPU-only index to keep the image small. A GPU variant
   would be a separate image.
 - **One request at a time** per model: torch already uses all CPU cores for one request.
-  For more throughput, run several containers (see Stage 4 notes on sharing one server).
+  For more throughput, run several containers (see [the overview, section 6](../docs/overview.md#several-containers-on-one-on-prem-server) on sharing one server).
 - **One API Key for all applications:** every application of the customer sends the same
   `INFERENCE_API_KEY`, so a leak exposes all of them and one application can't be locked out
   alone. Next step: named API Keys per application, stored hashed (e.g. in SQLite on the volume),

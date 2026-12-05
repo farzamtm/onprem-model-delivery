@@ -10,7 +10,7 @@
 
 ### Fixes
 
-* docs: Stage 4 presentation, German README and one-command demo
+* docs: presentation, README and one-command demo
 
 ## 0.4.0 (2026-12-03)
 

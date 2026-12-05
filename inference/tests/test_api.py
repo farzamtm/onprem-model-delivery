@@ -150,7 +150,7 @@ def test_model_info(client: TestClient, fake_model_dir: Path) -> None:
     }
 
 
-# --- Generate (a language model as the Model Version, Stage 3.5) ---------------------
+# --- Generate (a language model as the Model Version) ----------------------------
 
 CHAT = {"messages": [{"role": "user", "content": "please pay the invoice"}]}
 
@@ -456,7 +456,7 @@ def test_status_and_auth_need_no_worker_thread(fake_model_dir: Path) -> None:
     assert classified == [200]
 
 
-# --- Following the Assigned Version: updates without downtime (Stage 3.5) ---------------
+# --- Following the Assigned Version: updates without downtime ----------------------
 
 
 def test_pinned_version_runs_no_updater(client: TestClient) -> None:

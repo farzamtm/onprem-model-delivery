@@ -1,4 +1,4 @@
-"""Download a Model Version from the Model Hub into the model folder (Stage 3).
+"""Download a Model Version from the Model Hub into the model folder.
 
 Runs before the server starts: `inference-server fetch`, or `inference-server serve
 --fetch` as the Docker image does. It is the only code that goes online, and it talks

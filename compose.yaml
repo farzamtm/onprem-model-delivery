@@ -18,7 +18,7 @@
 # `setup` is our side's preparation and exists only for local runs. On the customer's server
 # only the Inference Server runs (inference/compose.yaml, ADR 0004). ./demo.sh does the same
 # with uv on the host and adds update, rollback and chat.
-name: constrained-mlops
+name: onprem-model-delivery
 
 # The model, in one place for setup and inference.
 x-model: &model ${INFERENCE_MODEL_NAME:-qwen2.5-0.5b-instruct}

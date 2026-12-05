@@ -1,9 +1,9 @@
-# Model Hub (Stage 1)
+# Model Hub
 
 A private, token-protected service that serves versioned ML models from **one domain**.
 On-prem servers download models from here instead of receiving them inside the Docker image.
-What was built and why, with proof: [docs/task1-model-hub.md](../docs/task1-model-hub.md).
-How it fits together, trade-offs and next steps (German, Stage 4): [docs/task4-presentation.md](../docs/task4-presentation.md), slides in [slides/](../slides/).
+What was built and why, with proof: [docs/model-hub.md](../docs/model-hub.md).
+How it fits together, trade-offs and next steps: [docs/overview.md](../docs/overview.md), slides in [slides/](../slides/).
 
 ```
 on-prem server ──HTTPS + Bearer token──► Model Hub (this service)
@@ -26,7 +26,7 @@ uvx --from huggingface_hub hf download facebook/bart-large-mnli \
   --revision d7645e127eaf1aefc7862fd59a17a5aa8558b8ce --local-dir /tmp/bart-large-mnli \
   config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json
 
-# Or a language model for /v1/model/generative (Stage 3.5): Qwen2.5-0.5B-Instruct, Apache-2.0, ~1 GB
+# Or a language model for /v1/model/generative: Qwen2.5-0.5B-Instruct, Apache-2.0, ~1 GB
 uvx --from huggingface_hub hf download Qwen/Qwen2.5-0.5B-Instruct \
   --revision 7ae557604adf67be50417f59c2c2f167def9a775 --local-dir /tmp/qwen2.5-0.5b-instruct \
   config.json generation_config.json merges.txt model.safetensors tokenizer.json \
@@ -165,7 +165,7 @@ are logged when they start and when they end:
 ## Development
 
 ```bash
-scripts/e2e_task1.sh <model-folder>   # full Stage 1 check in Docker, from an empty data folder
+scripts/e2e_hub.sh <model-folder>   # full Model Hub check in Docker, from an empty data folder
 uv run pytest                 # tests; fails below 100% coverage
 uv run ruff check . && uv run ruff format --check .
 ```
@@ -180,4 +180,4 @@ locked dependencies, and a Trivy scan of the Docker image. It runs on pull reque
 - **TLS** is expected from the platform in front of the hub (Container Apps or a reverse proxy).
 - **Bandwidth:** all downloads pass through the hub. For many customers, put Azure Front Door in front of it on the same domain.
 - **Token file** suits a handful of customers and one writer. Next step: one SQLite file for Customer Tokens and Assigned Versions (transactions instead of the lock file in `jsonstore.py`, opened read-only by the hub); a shared database such as PostgreSQL once several hub instances run.
-- **No rate limits.** Nothing limits requests per Customer Token, or failed logins per client IP. Worth adding: `429` with `Retry-After`, refusing only failed attempts so a valid token is never locked out (a customer's servers often share one NAT IP). With several instances, use a shared counter or limits at the entrance (Front Door/WAF). See [Stage 4, section 8](../docs/task4-presentation.md#8-wie-wir-die-ergebnisse-künftig-verbessern-können).
+- **No rate limits.** Nothing limits requests per Customer Token, or failed logins per client IP. Worth adding: `429` with `Retry-After`, refusing only failed attempts so a valid token is never locked out (a customer's servers often share one NAT IP). With several instances, use a shared counter or limits at the entrance (Front Door/WAF). See [the overview, section 8](../docs/overview.md#limits-and-next-steps).

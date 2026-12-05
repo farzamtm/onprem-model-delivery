@@ -1,6 +1,6 @@
-# Stage 3.5: updates without downtime, and a language model
+# Updates without downtime, and a language model
 
-**Goal:** switch to a more interesting model, e.g. a language model. Updates cause no downtime: the old Model Version keeps running while the new one downloads in the background.
+**Purpose:** updates cause no downtime: the old Model Version keeps running while the new one downloads in the background. And the Inference Server can serve a more interesting model than a classifier: a language model.
 
 **Result:** an Inference Server without a pinned version follows the **Assigned Version** we set for the customer on the Model Hub (`model-hub assign`, [ADR 0005](adr/0005-model-hub-assigns-model-versions.md)). It asks the Model Hub every few minutes. When the answer changes, it downloads the new Model Version next to the running one, loads it while the old one keeps answering, and switches in one step ([ADR 0006](adr/0006-inference-server-switches-model-versions-in-process.md)). Requests sent during the switch all succeed. Rolling back is assigning the previous version again; it's still on the volume, so it's only loaded.
 
@@ -34,7 +34,7 @@ inference/
 │   ├── cli.py            serve/fetch resolve the Assigned Version when no version is pinned
 │   └── config.py         INFERENCE_UPDATE_INTERVAL_SECONDS, INFERENCE_DELETE_OLD_VERSIONS
 ├── compose.yaml          INFERENCE_MODEL_VERSION empty by default: follow the Assigned Version
-├── scripts/e2e_task35.sh the end-to-end proof below
+├── scripts/e2e_updates.sh the end-to-end proof below
 └── tests/test_updater.py startup, switch, rollback, cleanup and every failure path
 docs/adr/0006-inference-server-switches-model-versions-in-process.md
 ```
@@ -43,16 +43,16 @@ docs/adr/0006-inference-server-switches-model-versions-in-process.md
 
 | Decision | Why |
 |---|---|
-| **Switch inside the running process** | One container for the customer, as in Stage 3. No proxy or second container to run. `/ready` stays 200 the whole time. Blue-green with a proxy was considered and fits Kubernetes better ([ADR 0006](adr/0006-inference-server-switches-model-versions-in-process.md)). |
+| **Switch inside the running process** | One container for the customer, as with a pinned version. No proxy or second container to run. `/ready` stays 200 the whole time. Blue-green with a proxy was considered and fits Kubernetes better ([ADR 0006](adr/0006-inference-server-switches-model-versions-in-process.md)). |
 | **The server asks, the hub answers** | The customer's firewall only lets connections out. Polling needs no open port and no new secret: the read-only Customer Token is enough ([ADR 0005](adr/0005-model-hub-assigns-model-versions.md)). |
-| **Same download step as Stage 3** | One domain, no redirects, https, every sha256 checked, partial folder renamed into place. A new version can't be served half-downloaded. |
+| **Same download step as on first start** | One domain, no redirects, https, every sha256 checked, partial folder renamed into place. A new version can't be served half-downloaded. |
 | **A request keeps the slot it started with** | Its answer names the Model Version that computed it, even if a switch happens in between. The old model is freed once its last request ends. |
 | **Pointer file `.current` on the volume** | A restart serves the same version offline and fast; the updater then checks at once. Written (atomic rename) after the new version is loaded and before the switch, so it never names a version that isn't served. |
-| **Upgrading a pinned Stage 3 server needs no network** | No pointer file yet, but complete Model Versions on the volume: the server starts on the newest of them and the updater takes over. Hub unreachable or nothing assigned yet doesn't stop the server. |
+| **Upgrading a server with a pinned version needs no network** | No pointer file yet, but complete Model Versions on the volume: the server starts on the newest of them and the updater takes over. Hub unreachable or nothing assigned yet doesn't stop the server. |
 | **Keep the replaced version, delete older ones** | Rollback without a download; disk holds at most three versions (replaced, current, downloading). Only folders with a valid Manifest of that model and version are deleted. |
 | **Failures keep the old version serving** | Hub unreachable: retried next check. Download cut off: resumes next check. Refused download or failed load: logged as an error, version skipped until restart. |
 | **`.<version>.load-failed` marker** | Loading needs memory for two models. If that gets the process killed, Docker restarts it on the old version, and the marker stops a crash loop. A clean `docker stop` during loading removes it, and a stopping server never switches. |
-| **Pinning stays possible** | `INFERENCE_MODEL_VERSION` or `INFERENCE_MODEL_DIR` set: no polling, no switching, exactly Stage 3. |
+| **Pinning stays possible** | `INFERENCE_MODEL_VERSION` or `INFERENCE_MODEL_DIR` set: no polling, no switching; a Model Version changes only with a restart ([docker-model-download.md](docker-model-download.md)). |
 
 ## Trade-offs to know
 
@@ -66,7 +66,7 @@ docs/adr/0006-inference-server-switches-model-versions-in-process.md
 
 ### End to end, with the real 1.6 GB Model Version
 
-`inference/scripts/e2e_task35.sh hub/data/models/bart-large-mnli/v1` on a MacBook (Docker 29.10.1, 8 GB for Docker). It publishes the model three times (v1, v2, v3, same weights) plus a broken v4 (valid Manifest, weights that can't be loaded) into a throwaway Model Hub. Then it starts the Inference Server with nothing pinned and checks every 3 s (`INFERENCE_UPDATE_INTERVAL_SECONDS=3`). In steps 2, 4 and 6 a client sends classify requests one after another, without pause, during the whole switch. On CPU each takes about a second, so each switch saw 9–12 requests.
+`inference/scripts/e2e_updates.sh hub/data/models/bart-large-mnli/v1` on a MacBook (Docker 29.10.1, 8 GB for Docker). It publishes the model three times (v1, v2, v3, same weights) plus a broken v4 (valid Manifest, weights that can't be loaded) into a throwaway Model Hub. Then it starts the Inference Server with nothing pinned and checks every 3 s (`INFERENCE_UPDATE_INTERVAL_SECONDS=3`). In steps 2, 4 and 6 a client sends classify requests one after another, without pause, during the whole switch. On CPU each takes about a second, so each switch saw 9–12 requests.
 
 ```text
 == 0. A throwaway Model Hub with bart-large-mnli v1, v2, v3 (same weights) and a broken v4
@@ -148,7 +148,7 @@ PASS  only the Model Hub was contacted               0
 ALL CHECKS PASSED
 ```
 
-- **Step 1b:** this is an upgrade from a pinned Stage 3 server. The pointer file was removed, the assignment cleared and the Model Hub stopped. The server still started offline on the v1 already on the volume.
+- **Step 1b:** this is an upgrade from a server with a pinned version. The pointer file was removed, the assignment cleared and the Model Hub stopped. The server still started offline on the v1 already on the volume.
 - **Step 2:** the assignment changed at 17:56:06. The server downloaded v2 (3.9 s), loaded it (0.3 s) and switched at 17:56:11. All twelve requests got 200: eight answered by v1, then four by v2.
 - **Step 3:** the hub's download count stayed at 12 (v1 and v2, six files each).
 - **Step 4:** rolling back took 1 s, with no download. All nine requests got 200.

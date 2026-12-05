@@ -1,4 +1,4 @@
-# Part 1: Model hosting options
+# Model hosting options
 
 This compares the ways we could host our models privately for the on-prem customer.
 The decision is recorded in [ADR 0001](adr/0001-own-model-hub-on-subdomain.md).
@@ -63,8 +63,8 @@ Our hub copies the parts of Hugging Face's API that its tools call, so the custo
 The model is pushed to the registry as an artifact, next to the images.
 
 - **Pros:** needs **no extra domain at all**, because the registry is already allowed; versioning and layer reuse come with the registry.
-- **Cons:** the requirements explicitly ask for a (sub)domain; we'd depend on the customer's registry supporting OCI artifacts; auth reuses registry accounts, so we can't control access per model as precisely; needs the extra ORAS tool.
-- **Note:** a good alternative to mention in the presentation.
+- **Cons:** the scenario calls for a (sub)domain of our own; we'd depend on the customer's registry supporting OCI artifacts; auth reuses registry accounts, so we can't control access per model as precisely; needs the extra ORAS tool.
+- **Note:** the strongest alternative if we were not granted a domain of our own.
 
 ### E. Hugging Face private repository
 

@@ -1,7 +1,7 @@
 ---
 marp: true
-lang: de
-title: Modell-Updates auf Kundenservern
+lang: en
+title: Model updates on customer servers
 paginate: true
 size: 16:9
 style: |
@@ -16,197 +16,198 @@ style: |
 
 <!-- _paginate: false -->
 
-# Modell-Updates auf Kundenservern
+# Model updates on customer servers
 
-Modelle separat ausliefern und im laufenden Betrieb wechseln
+Ship models separately and switch them while the service keeps running
 
-<span class="small">Portfolio-Projekt · lokal gebaut und getestet</span>
+<span class="small">Portfolio project · built and tested locally</span>
 
 <!--
-Einstieg: Ich zeige, was beim Kunden beim ersten Start passiert, wie ich eine neue Modellversion
-einspiele und was vor einem produktiven Einsatz noch fehlt. Danach die vier Fragen aus
-Stufe 4 und, wenn Zeit ist, eine kurze Demo.
+Opening: I'll show what happens on the customer's server on first start, how I roll out a new
+Model Version, and what is still missing before production use. Then the design trade-offs
+and, if there is time, a short demo.
 -->
 
 ---
 
-## Warum das Modell aus dem Image raus muss
+## Why the model has to leave the image
 
-- Das Modell ist **0,5 bis 12 GB** groß und läuft beim Kunden.
-- Die Firewall erlaubt die Docker-Registry und **eine Anbieter-Domain**.
-- Im bisherigen Image steckt das Modell mit drin. Bei jedem Software-Update lädt der Kunde es erneut. Beim Neustart ist der Dienst vorübergehend offline.
+- The model is **0.5 to 12 GB** and runs on the customer's server.
+- The firewall allows the Docker registry and **one vendor domain**.
+- In the old image the model is baked in. Every software update makes the customer download it again. During the restart the service is offline for a while.
 
 <!--
-Ziel: Software und Modell getrennt ausliefern. Beim Modellwechsel soll der laufende
-Dienst weiter Anfragen beantworten. Eingaben bleiben beim Kunden.
+Goal: ship software and model separately. While the model changes, the running service should
+keep answering requests. Inputs stay with the customer.
 -->
 
 ---
 
-## Der Aufbau
+## The setup
 
 ```
- bei uns                                      beim Kunden
+ our side                                     customer side
 ┌──────────────────────────────┐             ┌──────────────────────────────────┐
-│ Model Hub  models.vendor.com │   HTTPS,    │ Inference Server (Image ohne     │
-│ • Customer Token je Kunde    │   nur aus-  │ Modell)                          │
-│ • Manifest mit SHA-256       │   gehend    │ • lädt die Model Version einmal  │
-│ • liefert Dateien selbst aus │ ◄────────── │ • fragt nach neuen Versionen     │
-│ • weist Versionen zu         │             │ • beantwortet Anfragen offline   │
+│ Model Hub  models.vendor.com │   HTTPS,    │ Inference Server (image without  │
+│ • one token per customer     │   outbound  │ model)                           │
+│ • Manifest with SHA-256      │   only      │ • downloads Model Version once   │
+│ • serves files itself        │ ◄────────── │ • asks for new versions          │
+│ • assigns versions           │             │ • answers requests offline       │
 └──────────────────────────────┘             └──────────────────────────────────┘
-                                               ▲ Docker-Registry: nur Software
+                                               ▲ Docker registry: software only
 ```
 
-Der Kundenserver fragt, der Hub antwortet. Beim Kunden ist kein Port offen.
+The customer's server asks, the hub answers. No port is open on the customer's side.
 
 <!--
-Stufen 1–3. Beide Dienste nutzen FastAPI. Weil der Hub die Dateien selbst ausliefert
-und nie auf Blob Storage umleitet, bleibt jeder Download auf der erlaubten Domain.
-Die Modelldateien liegen auf einem Docker-Volume. Die Anwendungen des Kunden rufen den
-Inference Server lokal mit einem API Key auf.
+Model Hub, Inference Server and the Docker image without the model. Both services use FastAPI.
+Because the hub serves the files itself and never redirects to Blob Storage, every download
+stays on the allowed domain. The model files live on a Docker volume. The customer's
+applications call the Inference Server locally with an API Key.
 -->
 
 ---
 
-## Der Ablauf von Anfang bis Ende
+## The flow from start to finish
 
 ```
- ML-Team                   Model Hub                   Inference Server beim Kunden
- ───────                   ─────────                   ────────────────────────────
- 1  publish v1 ──────────► Manifest mit SHA-256
- 2  token add ───────────► Customer Token ···········► als Docker-Secret hinterlegt
- 3  assign v1 ───────────► Kunde acme: v1
+ ML team                   Model Hub                   Inference Server at the customer
+ ───────                   ─────────                   ────────────────────────────────
+ 1  publish v1 ──────────► Manifest with SHA-256
+ 2  token add ───────────► Customer Token ···········► stored as a Docker secret
+ 3  assign v1 ───────────► customer acme: v1
                                                        4  docker compose up
-                           Manifest, Dateien ◄──────── 5  v1 fehlt: laden, SHA-256 prüfen
-                                                       6  bereit, beantwortet Anfragen offline
- 7  publish v2 ──────────► Manifest mit SHA-256
- 8  evaluate: v2 gegen v1 am Testdatensatz, bei uns
- 9  assign v2 ───────────► Kunde acme: v2
-                           „v2“ ◄───────────────────── 10 alle 5 min: welche Version?
-                           Dateien ◄────────────────── 11 v2 im Hintergrund laden, v1 antwortet
-                                                       12 umschalten, v1 bleibt für Rollback
+                           Manifest, files ◄────────── 5  v1 missing: download, check SHA-256
+                                                       6  ready, answers requests offline
+ 7  publish v2 ──────────► Manifest with SHA-256
+ 8  evaluate: v2 against v1 on the test dataset, on our side
+ 9  assign v2 ───────────► customer acme: v2
+                           "v2" ◄───────────────────── 10 every 5 min: which version?
+                           files ◄──────────────────── 11 download v2 in background, v1 answers
+                                                       12 switch, keep v1 for rollback
 ```
 
-<span class="small">Die Pfeile von rechts baut der Kundenserver auf, ausgehend über HTTPS. Gepunktet: einmalige Übergabe des Tokens.</span>
+<span class="small">The customer's server opens the arrows from the right, outbound over HTTPS. Dotted: one-time handover of the token.</span>
 
 <!--
-Die Folie einmal von oben nach unten durchgehen, dann gehen die nächsten Folien in die
-einzelnen Schritte.
-1–3 passieren bei uns: Modellordner veröffentlichen, Token für den Kunden anlegen, Version
-zuweisen. Der Token wird einmal angezeigt und über einen sicheren Kanal übergeben.
-4–6 sind Stufe 3: das Image enthält kein Modell, beim ersten Start lädt der Server
-die zugewiesene Version, prüft jede Datei und ist danach unabhängig vom Hub.
-7–12 sind Stufe 3.5: neue Version veröffentlichen, bei uns gegen die laufende messen,
-zuweisen. Der Server merkt es beim nächsten Abruf, lädt im Hintergrund und schaltet um.
-Rollback ist Schritt 9 mit v1, ohne Download und ohne neue Messung.
-Nie verbindet sich der Hub zum Kunden.
+Walk through the slide once from top to bottom; the next slides go into the individual steps.
+1–3 happen on our side: publish the model folder, create a token for the customer, assign a
+version. The token is shown once and handed over through a secure channel.
+4–6 are the Docker image without the model: the image holds no model, on first start the
+server downloads the Assigned Version, checks every file and is then independent of the hub.
+7–12 are the zero-downtime updates: publish a new version, measure it against the running one
+on our side, assign it. The server notices on its next check, downloads in the background and
+switches.
+Rollback is step 9 with v1, with no download and no new measurement.
+The hub never connects to the customer.
 -->
 
 ---
 
-## Wie der Model Hub Downloads absichert
+## How the Model Hub secures downloads
 
-- Jeder Kunde erhält einen eigenen Customer Token für die freigegebenen Modelle. Der Token lässt sich einzeln sperren.
-- Jede veröffentlichte Model Version hat ein Manifest mit Dateigrößen und SHA-256-Prüfsummen. Sie ändert sich nie wieder.
-- Der Hub protokolliert Downloads. Nach einem Abbruch setzt der Server den Download fort.
+- Each customer gets their own Customer Token for the models they are allowed. The token can be revoked on its own.
+- Each published Model Version has a Manifest with file sizes and SHA-256 checksums. It never changes again.
+- The hub logs downloads. After an interruption, the server resumes the download.
 
 <!--
-Stufe 1. Der Hub speichert Tokens nur als Hash und vergleicht in konstanter Zeit.
-Nur safetensors, JSON und Text, keine Pickle-Dateien, weil die beim Laden Code ausführen können.
-37 von 37 End-to-End-Prüfungen bestanden, darunter Zugriffsschutz, Prüfsummen, Fortsetzen nach
-einem Abbruch bei 500 MB und sofortige Tokensperre. Details in docs/task1-model-hub.md.
+Model Hub. The hub stores tokens only as a hash and compares them in constant time.
+Only safetensors, JSON and text, no pickle files, because those can run code when loaded.
+37 of 37 end-to-end checks passed, including access control, checksums, resuming after an
+interruption at 500 MB and immediate token revocation. Details in docs/model-hub.md.
 
-Frage: Wie kommt der Token zum Kunden, und was, wenn er leakt?
-model-hub token add erzeugt ihn und zeigt ihn genau einmal. Übergabe über einen sicheren
-Kanal, beim Kunden liegt er als Docker-Secret und steht nie im Log. Bei einem Leck:
-token revoke wirkt sofort ohne Neustart des Hubs, dann neuen Token ausstellen. Der laufende
-Inference Server antwortet mit seinem Modell auf dem Volume weiter, nur Updates warten,
-bis der neue Token eingetragen ist. Heute ein Token je Kunde, besser wäre einer je Server.
+Question: How does the token get to the customer, and what if it leaks?
+model-hub token add creates it and shows it exactly once. Handover through a secure channel;
+on the customer's side it is a Docker secret and never appears in a log. If it leaks:
+token revoke takes effect immediately without restarting the hub, then issue a new token. The
+running Inference Server keeps answering with its model on the volume; only updates wait until
+the new token is in place. Today it's one token per customer; one per server would be better.
 
-Frage: Ist der Token beim Kunden sicher? Sollte er dort nicht gehasht sein?
-Nein, das geht nicht: Der Server muss den Token senden. Ein Hash wäre einfach das neue
-Passwort, wer die Datei stiehlt, schickt den Hash. Gehasht wird nur auf der prüfenden Seite,
-beim Hub. Beim Kunden schützen ihn Dateirechte (Docker-Secret als Datei, nicht als
-Umgebungsvariable, die docker inspect zeigt). Wer die Datei lesen kann, hat ohnehin Root auf
-dem Server und könnte das Modell direkt vom Volume kopieren. Vor allem darf der Token wenig:
-nur lesen, nur die Modelle dieses Kunden, jeder Download im Protokoll, sofort sperrbar.
-Verbessern würde ich: ein Token je Server und regelmäßige Rotation.
+Question: Is the token safe on the customer's side? Shouldn't it be hashed there?
+No, that doesn't work: the server has to send the token. A hash would simply be the new
+password; whoever steals the file sends the hash. Hashing only happens on the checking side,
+at the hub. On the customer's side, file permissions protect it (Docker secret as a file, not
+as an environment variable, which docker inspect shows). Whoever can read the file has root
+on the server anyway and could copy the model straight from the volume. Above all, the token
+can do little: read only, only this customer's models, every download logged, revocable at
+once. What I would improve: one token per server and regular rotation.
 -->
 
 ---
 
-## Erster Start und Neustart
+## First start and restart
 
-Das Image enthält nur Software. Beim Start schaut der Container auf seinem Volume nach. Fehlt das Modell, lädt er es selbst vom Model Hub und prüft jede Datei. Danach lädt ein Neustart nichts mehr.
+The image holds only software. On start the container looks at its volume. If the model is missing, it downloads it from the Model Hub itself and checks every file. After that, a restart downloads nothing.
 
-| Zustand des Docker-Volumes | Was der Server tut | Bis der Dienst bereit ist |
+| State of the Docker volume | What the server does | Until the service is ready |
 |---|---|---|
-| Leer | Modell laden und jede Datei prüfen | 38 s |
-| Modell liegt vor | Modell vom Volume laden | 5 s |
+| Empty | Download the model and check every file | 38 s |
+| Model present | Load the model from the volume | 5 s |
 
-<span class="small">Lokaler Docker-Test auf einem MacBook mit einem 1,6-GB-Modell.</span>
+<span class="small">Local Docker test on a MacBook with a 1.6 GB model.</span>
 
 <!--
-Stufe 3. Der Download landet zuerst in einem temporären Verzeichnis. Nach erfolgreicher
-SHA-256-Prüfung verschiebt ihn der Server atomar an seinen endgültigen Platz. Eine Sperre
-verhindert parallele Downloads derselben Version. Bei einem Abbruch kann Docker neu starten
-und den Download fortsetzen. Ein ungültiger Token braucht einen Eingriff (Exit-Code 5).
+Docker image without the model. The download first goes into a temporary directory. After a
+successful SHA-256 check, the server moves it atomically to its final place. A lock prevents
+parallel downloads of the same version. After an interruption Docker can restart the
+container and resume the download. An invalid token needs a person to step in (exit code 5).
 -->
 
 ---
 
-## Klassifizieren und Antworten schreiben
+## Classifying and writing answers
 
 ```
 "Our invoice #4411 is overdue, please pay within 7 days."
 
-BART  (Labels: technology, finance, sports)  →  finance 0,91 · technology 0,07 · sports 0,02
-Qwen  (Bitte um eine kurze Erinnerung)       →  "Please pay our invoice #4411 by the end of
+BART  (labels: technology, finance, sports)  →  finance 0.91 · technology 0.07 · sports 0.02
+Qwen  (asked for a short reminder)           →  "Please pay our invoice #4411 by the end of
                                                  the next business day."
 ```
 
-Ob ein Modell klassifiziert oder Text schreibt, steht in seiner `config.json`. Der Hub und das Manifest bleiben gleich.
+Whether a model classifies or writes text is set in its `config.json`. The hub and the Manifest stay the same.
 
 <!--
-Stufen 2 und 3.5. bart-large-mnli klassifiziert ohne Training, die Anwendung gibt die
-Labels vor. Qwen2.5-0.5B-Instruct ist das Sprachmodell. Gemessen: rund 0,23 s pro
-Klassifikation direkt auf dem MacBook, 4–5 s für eine kurze Qwen-Antwort auf der CPU.
-Der jeweils andere Endpunkt antwortet 409. Eingaben und Antworten stehen nie in den Logs.
-Bei Überlast meldet der Server HTTP 503 mit Retry-After.
+Inference Server and language model. bart-large-mnli classifies without training; the
+application supplies the labels. Qwen2.5-0.5B-Instruct is the language model. Measured: about
+0.23 s per classification directly on the MacBook, 4–5 s for a short Qwen answer on the CPU.
+The other endpoint answers 409. Inputs and answers never appear in the logs.
+Under overload the server returns HTTP 503 with Retry-After.
 -->
 
 ---
 
-## So wechselt der Server von v1 auf v2
+## How the server switches from v1 to v2
 
-1. Ich weise dem Kunden im Hub **v2** zu. Der Server fragt **alle 5 Minuten** nach seiner Version, weil die Firewall nur ausgehende Verbindungen erlaubt.
-2. Er lädt und prüft **v2** im Hintergrund. **v1** bearbeitet weiter alle Anfragen.
-3. Sobald **v2** im Speicher bereit ist, gehen neue Anfragen an **v2**. Laufende Anfragen enden auf **v1**.
+1. I assign **v2** to the customer in the hub. The server asks for its version **every 5 minutes**, because the firewall allows only outbound connections.
+2. It downloads and checks **v2** in the background. **v1** keeps handling all requests.
+3. As soon as **v2** is ready in memory, new requests go to **v2**. Running requests finish on **v1**.
 
-Schlägt das Laden fehl, bleibt **v1** aktiv.
+If loading fails, **v1** stays active.
 
 <!--
-Stufe 3.5. Beim Wechsel müssen beide Modelle kurz in den Arbeitsspeicher passen.
-Für den Rollback weise ich v1 erneut zu. Solange v1 auf dem Volume liegt, entfällt der
-Download. Wer Updates selbst planen will, pinnt eine Version (INFERENCE_MODEL_VERSION).
-Das Intervall ist einstellbar (INFERENCE_UPDATE_INTERVAL_SECONDS, Standard 300). Kürzer heißt:
-Updates und Rollbacks greifen schneller, dafür mehr Abfragen am Hub. Im Test waren es 3 s.
+Zero-downtime updates. During the switch, both models briefly have to fit in memory.
+For a rollback I assign v1 again. As long as v1 is on the volume, there is no download.
+Anyone who wants to schedule updates themselves pins a version (INFERENCE_MODEL_VERSION).
+The interval is configurable (INFERENCE_UPDATE_INTERVAL_SECONDS, default 300). Shorter means
+updates and rollbacks take effect sooner, at the cost of more requests to the hub. In the test
+it was 3 s.
 
-Frage: Warum kein Push oder Webhook?
-Beim Kunden darf kein Port offen sein, und eingehende Verbindungen lässt die Firewall nicht
-durch. Polling braucht nur den Customer Token, den der Server ohnehin hat.
+Question: Why no push or webhook?
+No port may be open on the customer's side, and the firewall doesn't let incoming connections
+through. Polling needs only the Customer Token, which the server already has.
 
-Frage: Was, wenn eine schlechte Version zugewiesen wird?
-Sie erreicht alle Server des Kunden beim nächsten Abruf. Rollback: alte Version zuweisen,
-wirksam mit der nächsten Abfrage, ohne Download. Eine Version, die nicht lädt, wird gar
-nicht übernommen (im Test: kaputte v4, v3 lief weiter). Eine Version, die lädt, aber
-schlechter klassifiziert, fängt evaluate vorher ab (nächste Folie). Gestaffelt umstellen,
-erst ein Server, geht noch nicht: die Zuweisung gilt für den ganzen Kunden.
+Question: What if a bad version gets assigned?
+It reaches all of the customer's servers on their next check. Rollback: assign the old
+version, effective with the next check, no download. A version that doesn't load is never
+taken over (in the test: broken v4, v3 kept running). A version that loads but classifies
+worse is caught beforehand by evaluate (next slide). A staged rollout, one server first,
+isn't possible yet: the assignment applies to the whole customer.
 -->
 
 ---
 
-## Vor der Zuweisung: ist die neue Version gut genug?
+## Before assigning: is the new version good enough?
 
 ```
 $ inference-server evaluate --dataset eval/classifier-sample.jsonl \
@@ -215,192 +216,192 @@ bart-large-mnli v3: accuracy 0.95 (38/40)
   line 6: expected finance, got praise
   line 24: expected complaint, got technology
 baseline bart-large-mnli v1: accuracy 0.95 (38/40)
-PASSED: bart-large-mnli v3 can be assigned                    → Exit-Code 0, zuweisen
+PASSED: bart-large-mnli v3 can be assigned                    → exit code 0, assign
 
 $ inference-server evaluate ... --model-dir bart-large-mnli/v3 --min-accuracy 0.97
 FAILED, don't assign bart-large-mnli v3:
-  accuracy 0.95 is below the minimum 0.97                     → Exit-Code 6, nicht zuweisen
+  accuracy 0.95 is below the minimum 0.97                     → exit code 6, don't assign
 ```
 
-<span class="small">Bei uns, vor `model-hub assign`. Nur Klassifikatoren. 40 ausgedachte Beispieltexte, 8 je Label. Ausgabe gekürzt.</span>
+<span class="small">On our side, before `model-hub assign`. Classifiers only. 40 made-up sample texts, 8 per label. Output shortened.</span>
 
 <!--
-Bisher fing das System nur Versionen ab, die nicht laden. evaluate lässt die neue und die
-laufende Version über denselben Testdatensatz laufen: JSONL, eine Zeile je Text mit dem
-richtigen Label. Alle Labels der Datei sind Kandidaten für jeden Text. Richtig ist ein Text,
-wenn das beste Label stimmt.
-Exit-Code 6, wenn die neue weniger richtig hat als die Baseline oder unter --min-accuracy
-liegt. So kann ein Skript "evaluate && model-hub assign" schreiben. assign selbst prüft nichts,
-damit ein Rollback nie blockiert ist (ADR 0009).
-Die zwei Fehler sind ehrlich: "revenue up 12 percent" klingt nach Lob, "technician never showed
-up" zieht Richtung technology. Zero-Shot hängt an den Wörtern der Labels.
-Grenzen: nur Klassifikatoren, ein Sprachmodell hat keine eine richtige Antwort. Der
-Beispielsatz zeigt die Methode, für einen Kunden braucht es ein paar Hundert echte, von
-Menschen gelabelte Texte. Die Texte stehen nie in der Ausgabe, nur Zeilennummern.
-v3 und v1 sind in der Demo dieselben Dateien, darum gleich gut. Der zweite Lauf zeigt den
-Fehlschlag: mit einer Mindestgenauigkeit von 0,97 fällt dieselbe Version durch.
-assign prüft nichts selbst: der Exit-Code ist eine Regel für den, der zuweist, oder für ein
-Skript "evaluate && model-hub assign". Erzwungen wird es nicht.
+Until now the system only caught versions that don't load. evaluate runs the new and the
+running version over the same test dataset: JSONL, one line per text with the correct label.
+All labels in the file are candidates for every text. A text counts as correct if the top
+label matches.
+Exit code 6 if the new version gets fewer right than the baseline or falls below
+--min-accuracy. That way a script can do "evaluate && model-hub assign". assign itself checks
+nothing, so a rollback is never blocked (ADR 0009).
+The two errors are honest: "revenue up 12 percent" sounds like praise, "technician never
+showed up" pulls towards technology. Zero-shot depends on the wording of the labels.
+Limits: classifiers only; a language model has no single right answer. The sample set shows
+the method; for a customer you need a few hundred real texts labelled by people. The texts
+never appear in the output, only line numbers.
+In the demo, v3 and v1 are the same files, which is why they score the same. The second run
+shows the failure: with a minimum accuracy of 0.97, the same version fails.
+assign checks nothing itself: the exit code is a rule for whoever assigns, or for a script
+"evaluate && model-hub assign". It isn't enforced.
 -->
 
 ---
 
-## Vorher und nachher
+## Before and after
 
-| | Modell im Image (vorher) | Jetzt |
+| | Model in the image (before) | Now |
 |---|---|---|
-| Neue Model Version | Neues Image, Neustart, offline bis geladen | Wechsel im Hintergrund, **0 fehlgeschlagene Anfragen** |
-| Rollback | Altes Image ziehen, Neustart | Alte Version zuweisen, **1 s**, kein Download |
-| Neue Software | Image samt Modell laden, Neustart | Image ohne Modell, **5 s** bis bereit |
+| New Model Version | New image, restart, offline until loaded | Switch in the background, **0 failed requests** |
+| Rollback | Pull the old image, restart | Assign the old version, **1 s**, no download |
+| New software | Download image including model, restart | Image without model, **5 s** until ready |
 
-<span class="small">Lokale Tests unter Dauerlast. Der Testserver fragte alle 3 s nach Updates, Standard ist alle 5 min.</span>
+<span class="small">Local tests under constant load. The test server checked for updates every 3 s; the default is every 5 min.</span>
 
 <!--
-Stufe 3.5. Von der Zuweisung bis zum Wechsel vergingen 7–10 s. Die fünf Minuten
-bestimmen, wann der Server mit dem Update oder Rollback beginnt. Die Werte hängen von
-Hardware und Netzwerk ab. /ready blieb während des Wechsels auf HTTP 200.
-Neue Software braucht weiter einen Neustart, der ist aber kurz, weil das Modell auf dem
-Volume bleibt.
+Zero-downtime updates. From assignment to switch took 7–10 s. The five minutes decide when
+the server starts the update or rollback. The values depend on hardware and network. /ready
+stayed at HTTP 200 during the switch.
+New software still needs a restart, but it is short, because the model stays on the volume.
 -->
 
 ---
 
-## Passt es in eure Architektur?
+## How it fits a common stack
 
-| Baustein | Stand |
+| Building block | Status |
 |---|---|
-| FastAPI | Model Hub und Inference Server, beide mit OpenAPI-Beschreibung |
-| Hugging Face | Normale `save_pretrained()`-Ordner, offline geladen. Nur safetensors: Hub und Server prüfen das |
-| Docker | Zwei Images ohne root, Modell auf einem Volume, Images in `ghcr.io` |
-| Azure | **Entworfen, nicht gebaut:** Blob Storage, Container Apps, Key Vault |
+| FastAPI | Model Hub and Inference Server, both with an OpenAPI description |
+| Hugging Face | Plain `save_pretrained()` folders, loaded offline. Only safetensors: hub and server check this |
+| Docker | Two images without root, model on a volume, images in `ghcr.io` |
+| Azure | **Designed, not built:** Blob Storage, Container Apps, Key Vault |
 
 <!--
-Nur safetensors, doppelt durchgesetzt: Beim Veröffentlichen nimmt der Hub nur .safetensors,
-.json, .txt, .model und .md an (ALLOWED_SUFFIXES), eine .bin-Datei wird abgelehnt. Beim Laden
-ruft der Server from_pretrained mit use_safetensors=True und trust_remote_code=False auf.
-Grund: Pickle-Dateien (.bin, .pt) können beim Laden Code ausführen, und manche Modelle bringen
-eigenen Python-Code mit. Beides würde auf dem Server des Kunden laufen. Offline: local_files_only
-und HF_HUB_OFFLINE=1, die Bibliothek versucht nie, huggingface.co zu erreichen.
-Ein Pickle-Modell konvertieren wir einmal bei uns zu safetensors, danach ist es eine normale
+Only safetensors, enforced twice: when publishing, the hub accepts only .safetensors, .json,
+.txt, .model and .md (ALLOWED_SUFFIXES); a .bin file is rejected. When loading, the server
+calls from_pretrained with use_safetensors=True and trust_remote_code=False.
+Reason: pickle files (.bin, .pt) can run code when loaded, and some models bring their own
+Python code. Both would run on the customer's server. Offline: local_files_only and
+HF_HUB_OFFLINE=1, the library never tries to reach huggingface.co.
+A pickle model we convert to safetensors once on our side; after that it is a normal
 Model Version.
 
-Azure habe ich bewusst nicht gebaut: alles ließ sich lokal nachweisen, und der Speicher
-steckt hinter einer Schnittstelle (storage.py), Blob Storage kommt an einer Stelle dazu.
-Der Hub streamt dann aus Blob Storage, statt umzuleiten. Außerdem nötig: HTTPS auf der
-Subdomain (Container Apps mit verwaltetem Zertifikat), Secrets in Key Vault, Zugriff auf Blob
-per Managed Identity.
+I deliberately didn't build Azure: everything could be proven locally, and storage sits
+behind an interface (storage.py), so Blob Storage gets added in one place. The hub then
+streams from Blob Storage instead of redirecting. Also needed: HTTPS on the subdomain
+(Container Apps with a managed certificate), secrets in Key Vault, access to Blob via
+Managed Identity.
 
-Frage: Was braucht der Hub für mehrere Instanzen?
-Tokens und Zuweisungen liegen heute in JSON-Dateien mit lokaler Sperrdatei. Das geht nur mit
-einer Instanz. Nächster Schritt SQLite, für mehrere Instanzen eine gemeinsame Datenbank
-(PostgreSQL oder Table Storage), Rate Limits mit gemeinsamem Zähler oder an Front Door.
+Question: What does the hub need to run several instances?
+Tokens and assignments currently live in JSON files with a local lock file. That works only
+with one instance. Next step SQLite; for several instances a shared database (PostgreSQL or
+Table Storage), rate limits with a shared counter or at Front Door.
 
-Frage: Was kostet es, wenn jeder Download durch Azure läuft?
-Ausgehender Traffic aus Azure kostet pro GB (Preisliste prüfen, Größenordnung einige Cent).
-Rechnung: Modellgröße × Kunden × Versionen. Beispiel 12 GB × 50 Kunden × 4 Versionen im Jahr
-= 2,4 TB. Ein Server lädt jede Version nur einmal, Rollbacks kosten nichts. Bei Wachstum
-Front Door auf derselben Domain davor.
+Question: What does it cost if every download goes through Azure?
+Outbound traffic from Azure is charged per GB (check the price list; order of magnitude a few
+cents). Calculation: model size × customers × versions. Example 12 GB × 50 customers × 4
+versions a year = 2.4 TB. A server downloads each version only once; rollbacks cost nothing.
+With growth, put Front Door in front on the same domain.
 -->
 
 ---
 
-## Welche Wege es gab
+## The options there were
 
-| Entscheidung | Gewählt | Alternative |
+| Decision | Chosen | Alternative |
 |---|---|---|
-| Wo liegen die Modelle? | **Eigener Model Hub:** eine Domain, Tokens einzeln sperrbar. Kostet einen Dienst und Bandbreite. | OCI-Artefakte in der Registry: keine eigene Domain nötig |
-| Wie kommt das Modell in den Container? | **Download im selben Container:** ein Image, ein Befehl | Init-Container: besser auf Kubernetes |
-| Wie wechselt die Version? | **Im laufenden Prozess:** kein Proxy | Blue-Green mit Proxy: wechselt auch Software ohne Pause |
+| Where do the models live? | **Own Model Hub:** one domain, tokens revocable one by one. Costs a service and bandwidth. | OCI artifacts in the registry: no own domain needed |
+| How does the model get into the container? | **Download in the same container:** one image, one command | Init container: better on Kubernetes |
+| How does the version switch? | **Inside the running process:** no proxy | Blue-green with a proxy: also switches software without a pause |
 
 <!--
-ADR 0001, 0004, 0006. Blob-Links mit SAS zeigen auf *.blob.core.windows.net, eine zweite
-Domain, die Firewall blockt sie, und ein einzelner Link lässt sich nicht sperren.
-Privates Repo auf huggingface.co: ebenfalls zweite Domain. Hugging-Face-kompatible API:
-wir müssten interne APIs nachbauen. Vollständig in docs/model-hosting-options.md.
+ADR 0001, 0004, 0006. Blob links with SAS point to *.blob.core.windows.net, a second domain;
+the firewall blocks them, and a single link can't be revoked.
+Private repo on huggingface.co: also a second domain. Hugging Face–compatible API: we would
+have to rebuild internal APIs. Full comparison in docs/model-hosting-options.md.
 
-Frage: Warum nicht OCI-Artefakte, die brauchen gar keine Domain?
-Die Vorgabe ist eine (Sub-)Domain. OCI hängt davon ab, dass die Registry des Kunden
-Artefakte kann, Zugriff ist nur so fein wie die Registry-Konten, und es braucht ORAS.
-Wenn die Registry ohnehin offen ist und uns keine Domain zusteht, ist es die beste Alternative.
+Question: Why not OCI artifacts, they need no domain at all?
+The constraint is one (sub)domain. OCI depends on the customer's registry supporting
+artifacts, access is only as fine-grained as the registry accounts, and it needs ORAS.
+If the registry is open anyway and we get no domain, it is the best alternative.
 
-Frage: Warum nicht Kubernetes oder Blue-Green?
-Beim Kunden läuft ein Container mit docker compose. Blue-Green heißt: Proxy und Koordinator
-beim Kunden betreiben. Der Gewinn wäre nur bei Software-Updates, und der Neustart dauert 5 s.
-Auf Kubernetes wäre ein Rolling Update mit Readiness Probe der natürliche Weg (ADR 0006).
+Question: Why not Kubernetes or blue-green?
+The customer runs one container with docker compose. Blue-green means running a proxy and a
+coordinator at the customer. The gain would only be for software updates, and the restart
+takes 5 s. On Kubernetes, a rolling update with a readiness probe would be the natural way
+(ADR 0006).
 -->
 
 ---
 
-## Was die Architektur im Betrieb kostet
+## What the architecture costs in operation
 
-- Bei **50 Mbit/s** dauert der erste Download eines 12-GB-Modells rund **32 Minuten**.
-- Beim Wechsel sind beide Modelle geladen: ein 12-GB-Modell braucht kurz rund **24 GB**.
-- Eine Zuweisung erreicht alle Server des Kunden beim nächsten Abruf, erst einen Server umzustellen geht noch nicht.
-- Fällt der Hub aus, läuft ein bereits geladener Inference Server weiter. Downloads und Updates warten.
+- At **50 Mbit/s** the first download of a 12 GB model takes about **32 minutes**.
+- During the switch both models are loaded: a 12 GB model briefly needs about **24 GB**.
+- An assignment reaches all of the customer's servers on their next check; switching one server first isn't possible yet.
+- If the hub goes down, an Inference Server that has already loaded its model keeps running. Downloads and updates wait.
 
 <!--
-Stufe 4. Alle Downloads laufen über den Hub: das hält sie auf derselben Domain,
-kostet aber Bandbreite. Auf der CPU bearbeitet ein Container eine Anfrage nach der anderen.
-Wird der Prozess beim Wechsel wegen Speichermangel beendet, startet er auf der alten Version,
-eine Markierungsdatei verhindert eine Neustart-Schleife.
+Operating costs and limits. All downloads go through the hub: that keeps them on the same
+domain, but costs bandwidth. On the CPU, a container handles one request after another.
+If the process is killed during the switch for lack of memory, it starts on the old version;
+a marker file prevents a restart loop.
 -->
 
 ---
 
-## Mehrere Container auf einem Server
+## Several containers on one server
 
-| Ressource | Schon gebaut | Im Betrieb einstellen (Konfiguration, kein Code) |
+| Resource | Already built | Set in operation (configuration, no code) |
 |---|---|---|
-| Arbeitsspeicher | Nach Speichermangel Neustart auf der alten Version | Summe der Spitzen beim Wechsel einplanen |
-| CPU und GPU | – | Kerne und Threads je Container festlegen, GPUs zuweisen |
-| Gemeinsames Volume | Nur ein Container lädt. Platz wird vorher geprüft. | Platz für drei Versionen je Modell |
-| Durchsatz | `/ready` für Healthchecks | Mehrere Kopien hinter einem Proxy |
+| Memory | After running out of memory, restart on the old version | Plan for the sum of the peaks during switches |
+| CPU and GPU | – | Set cores and threads per container, assign GPUs |
+| Shared volume | Only one container downloads. Space is checked beforehand. | Room for three versions per model |
+| Throughput | `/ready` for health checks | Several copies behind a proxy |
 
-Reihenfolge: erst Speicher, dann CPU, dann Kopien für Durchsatz.
+Order: memory first, then CPU, then copies for throughput.
 
 <!--
-Download-Sperre und Prüfung des Plattenplatzes sind gebaut. compose.yaml setzt heute keine
-CPU-Grenzen: torch nimmt in jedem Container alle Kerne, drei Container streiten dann um
-dieselben. Also cpus und OMP_NUM_THREADS je Container. Bei gepinnten, verschiedenen Versionen
-auf einem Volume INFERENCE_DELETE_OLD_VERSIONS=false. Logs begrenzen (max-size) und zentral
-sammeln. Bei vielen Containern lohnt sich k3s.
+The download lock and the disk space check are built. compose.yaml currently sets no CPU
+limits: torch takes all cores in every container, and three containers then fight over the
+same ones. So set cpus and OMP_NUM_THREADS per container. With pinned, different versions on
+one volume, INFERENCE_DELETE_OLD_VERSIONS=false. Limit logs (max-size) and collect them
+centrally. With many containers, k3s is worth it.
 -->
 
 ---
 
-## Noch nicht gebaut: die nächsten Schritte
+## Not built yet: the next steps
 
-1. **Azure.** Modelle in Blob Storage, Tokens in einer Datenbank. Der Hub liefert weiter über dieselbe Domain aus.
-2. **Gestaffelt umstellen.** Erst einen Server, dort Antwortzeiten und Fehlerquote prüfen. Dafür Zuweisungen je Server statt je Kunde.
-3. **Auf Kundendaten trainieren.** Ein feinjustierter Klassifikator mit festen Labels ist genauer und schneller als Zero-Shot.
-4. **Schlüssel enger fassen.** Ein Customer Token je Server, ein API Key je Anwendung, Rate Limits.
+1. **Azure.** Models in Blob Storage, tokens in a database. The hub keeps serving over the same domain.
+2. **Staged rollout.** One server first, check response times and error rate there. That needs assignments per server instead of per customer.
+3. **Train on customer data.** A fine-tuned classifier with fixed labels is more accurate and faster than zero-shot.
+4. **Narrower keys.** One Customer Token per server, one API Key per application, rate limits.
 
 <!--
-Alles auf dieser Folie gibt es heute nicht. Alles davor ist gebaut und gemessen.
-Zu 1: JSON-Dateien mit Sperrdatei gehen nur mit einer Instanz des Hubs. Azure ist entworfen,
-der Speicher steckt hinter storage.py.
-Zu 2: evaluate prüft vorher am Testdatensatz, aber echte Kundentexte sehen anders aus. Darum
-zusätzlich erst ein Server.
-Zu 3: Zero-Shot rechnet einmal pro Label, ein feinjustiertes Modell einmal pro Text. Es kommt
-als neue Model Version, evaluate zeigt, ob es besser ist als BART.
-Zu 4: heute ein Token je Kunde und ein API Key für alle Anwendungen des Kunden.
-Weitere Themen: signierte Manifeste, Quantisierung oder GPU, ein Maßstab für Sprachmodelle.
+Nothing on this slide exists today. Everything before it is built and measured.
+On 1: JSON files with a lock file work only with one hub instance. Azure is designed; storage
+sits behind storage.py.
+On 2: evaluate checks beforehand on the test dataset, but real customer texts look different.
+That's why one server first, in addition.
+On 3: zero-shot runs once per label, a fine-tuned model once per text. It ships as a new
+Model Version, and evaluate shows whether it beats BART.
+On 4: today one token per customer and one API Key for all of the customer's applications.
+Further topics: signed Manifests, quantisation or GPU, a benchmark for language models.
 -->
 
 ---
 
-## Wie ich gearbeitet habe
+## How I worked
 
-- Jede Stufe als eigener PR, mit Nachweis aus einem echten Lauf
-- End-to-End-Skripte, die bei jeder Abweichung fehlschlagen
-- CI mit 100 % Zeilen- und Zweigabdeckung, über **500 Tests**, Abhängigkeits- und Image-Scans
-- Neun ADRs mit den verworfenen Alternativen
-- Ein Label am PR legt die Version fest, Release und Image entstehen beim Mergen
+- Each part as its own PR, with proof from a real run
+- End-to-end scripts that fail on any deviation
+- CI with 100 % line and branch coverage, over **500 tests**, dependency and image scans
+- Nine ADRs with the rejected alternatives
+- A label on the PR sets the version; release and image are created on merge
 
 <!--
-223 Tests im Model Hub, 313 im Inference Server. Tests laufen ohne Netzwerk, der Hub wird
-nachgebildet. pip-audit und Trivy in der CI, GitHub Actions auf Commit-SHAs gepinnt.
-Glossar für gleiche Begriffe in Code, Doku und Commits.
+223 tests in the Model Hub, 313 in the Inference Server. Tests run without network; the hub
+is mocked. pip-audit and Trivy in CI, GitHub Actions pinned to commit SHAs.
+A glossary keeps the terms the same in code, docs and commits.
 -->
 
 ---
@@ -408,25 +409,25 @@ Glossar für gleiche Begriffe in Code, Doku und Commits.
 ## Demo
 
 ```bash
-./demo.sh up            # Hub und Inference Server starten, Modell laden
-./demo.sh chat "Text"   # Text an das aktive Modell schicken (Beispiele: nächste Folie)
-./demo.sh classifier    # auf den Klassifikator umstellen, ./demo.sh llm zurück
-./demo.sh update        # neue Model Version ausrollen, alte antwortet weiter
-./demo.sh rollback      # vorige Version, kein Download
-./demo.sh status        # welche Version antwortet, welche ist zugewiesen
+./demo.sh up            # start hub and Inference Server, download the model
+./demo.sh chat "Text"   # send text to the active model (examples: next slide)
+./demo.sh classifier    # switch to the classifier, ./demo.sh llm switches back
+./demo.sh update        # roll out a new Model Version, the old one keeps answering
+./demo.sh rollback      # previous version, no download
+./demo.sh status        # which version answers, which one is assigned
 ```
 
 <!--
-Vorher einmal ./demo.sh up laufen lassen, damit Images und Modell da sind (erster Lauf
-dauert Minuten). Auch einmal ./demo.sh classifier, damit bart-large-mnli schon geladen ist,
-dann ./demo.sh llm zurück. Fällt die Demo aus: auf "Vorher und nachher" zurückspringen,
-die Zahlen kommen aus inference/scripts/e2e_task35.sh.
-Ohne Text startet ./demo.sh chat einen Chat im Terminal, /exit beendet ihn.
+Run ./demo.sh up once beforehand so the images and model are there (the first run takes
+minutes). Also run ./demo.sh classifier once so bart-large-mnli is already downloaded, then
+./demo.sh llm to switch back. If the demo fails: jump back to "Before and after"; the numbers
+come from inference/scripts/e2e_updates.sh.
+Without text, ./demo.sh chat starts a chat in the terminal; /exit ends it.
 -->
 
 ---
 
-## Demo · Beide Modelle im Chat
+## Demo · Both models in the chat
 
 ```
 $ ./demo.sh chat "Summarise in one sentence: Our invoice #4411 is overdue, please pay within 7 days."
@@ -443,22 +444,21 @@ classifier (bart-large-mnli v3):  finance 0.51 · complaint 0.43 · technology 0
    [1.3 s]
 ```
 
-<span class="small">Lokaler Lauf in Docker auf einem MacBook, Ausgabe gekürzt. Labels: finance, technology, sports, complaint, praise.</span>
+<span class="small">Local run in Docker on a MacBook, output shortened. Labels: finance, technology, sports, complaint, praise.</span>
 
 <!--
-Gleiche Pipeline, zwei Arten von Modell: welches Modell antwortet, entscheidet seine
-config.json. Der jeweils andere Endpunkt antwortet 409.
-Die Mahnung ist knapp: finance 0,51 gegen complaint 0,43. Beide Labels passen, und bei
-Zero-Shot hängt das Ergebnis davon ab, welche Labels man anbietet und wie sie formuliert
-sind. Mit /multi im Chat dürfen mehrere Labels zugleich passen. Ein auf Kundendaten
-feinjustierter Klassifikator mit festen Labels wäre hier eindeutiger (Folie "Vor dem
-ersten Rollout").
-Qwen läuft auf der CPU: 4–6 s für eine kurze Antwort. Der Klassifikator in Docker rund 1 s.
+Same pipeline, two kinds of model: which model answers is decided by its config.json. The
+other endpoint answers 409.
+The payment reminder is close: finance 0.51 against complaint 0.43. Both labels fit, and with
+zero-shot the result depends on which labels you offer and how they are worded. With /multi in
+the chat, several labels may fit at once. A classifier fine-tuned on customer data with fixed
+labels would be clearer here (slide "Not built yet: the next steps").
+Qwen runs on the CPU: 4–6 s for a short answer. The classifier in Docker about 1 s.
 -->
 
 ---
 
-## Rückblick: alle Entscheidungen
+## Recap: all decisions
 
 <style scoped>
   section { padding: 40px 60px; }
@@ -467,32 +467,32 @@ Qwen läuft auf der CPU: 4–6 s für eine kurze Antwort. Der Klassifikator in D
   td, th { padding: 4px 10px; }
 </style>
 
-| Entscheidung | Warum |
+| Decision | Why |
 |---|---|
-| **Eigener Model Hub**, liefert Dateien selbst aus | Umleitung auf Blob/CDN = zweite Domain, Firewall blockt |
-| **Model Versions unveränderlich**, SHA-256 je Datei | Updates laden nur Neues, jedes Byte prüfbar |
-| **Nur safetensors**, nie `trust_remote_code` | Pickle kann beim Laden Code ausführen |
-| **Customer Tokens gehasht**, Vergleich in konstanter Zeit | Geleakte Tokendatei verrät nichts |
-| **Zero-Shot**: Labels kommen mit der Anfrage | Ein Modell für jede Klassifikation, kein Training |
-| **Größe bei jedem Start, SHA-256 einmal beim Download** | Schneller Start auch bei 12 GB |
-| **Image ohne Modell**, Download nur vom Hub | Kleines Image, nie halb geladen, Betrieb offline |
-| **Hub weist die Version zu**, Server fragt alle 5 Min. | Nur ausgehend, kein offener Port, Rollback = zuweisen |
-| **Wechsel im laufenden Prozess** | Ein Container, kein Proxy, keine Ausfallzeit |
-| **Sprachmodell = normale Model Version** | `config.json` wählt den Endpunkt, sonst alles gleich |
-| **Messen vor dem Zuweisen** (Exit-Code 6) | Was lädt, kann trotzdem schlechter klassifizieren |
-| **PR-Label bestimmt das Software-Release** | Version, Changelog und Image automatisch |
+| **Own Model Hub**, serves files itself | Redirect to Blob/CDN = second domain, firewall blocks it |
+| **Model Versions immutable**, SHA-256 per file | Updates download only what's new, every byte checkable |
+| **Only safetensors**, never `trust_remote_code` | Pickle can run code when loaded |
+| **Customer Tokens hashed**, constant-time comparison | A leaked token file reveals nothing |
+| **Zero-shot**: labels come with the request | One model for any classification, no training |
+| **Size on every start, SHA-256 once on download** | Fast start even at 12 GB |
+| **Image without model**, download only from the hub | Small image, never half-loaded, runs offline |
+| **Hub assigns the version**, server asks every 5 min | Outbound only, no open port, rollback = assign |
+| **Switch inside the running process** | One container, no proxy, no downtime |
+| **Language model = normal Model Version** | `config.json` picks the endpoint, everything else the same |
+| **Measure before assigning** (exit code 6) | What loads can still classify worse |
+| **PR label sets the software release** | Version, changelog and image automatically |
 
 <!--
-Ein Satz zum Mitnehmen: Eine Domain, ein Container, ein Image nur mit Software. Das Modell
-kommt einmal, Byte für Byte geprüft, und läuft offline. Der Hub entscheidet die Version,
-der Server wechselt ohne Ausfall und rollt sofort zurück, und ein neuer Klassifikator muss
-erst die laufende Version schlagen.
-Reihenfolge der Zeilen = ADR 0001, Hard Rules (unveränderliche Versionen, safetensors,
-gehashte Tokens), dann ADR 0002 bis 0007, 0009, 0008.
+One sentence to take away: one domain, one container, one image with software only. The model
+arrives once, checked byte for byte, and runs offline. The hub decides the version, the server
+switches without downtime and rolls back instantly, and a new classifier first has to beat the
+running version.
+Order of the rows = ADR 0001, hard rules (immutable versions, safetensors, hashed tokens),
+then ADR 0002 to 0007, 0009, 0008.
 -->
 
 ---
 
 <!-- _paginate: false -->
 
-# Fragen?
+# Questions?

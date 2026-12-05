@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end check of Stage 1, from an empty data folder to verified downloads.
+# End-to-end check of the Model Hub, from an empty data folder to verified downloads.
 #
-#   hub/scripts/e2e_task1.sh <model-folder>
+#   hub/scripts/e2e_hub.sh <model-folder>
 #
 # <model-folder> is a save_pretrained() folder, e.g. facebook/bart-large-mnli downloaded
 # with the command in hub/README.md. Needs Docker, uv, curl, python3, shasum.
@@ -9,7 +9,7 @@
 # Every check prints PASS or FAIL; the script exits 1 if any check fails.
 set -euo pipefail
 
-MODEL_SRC=${1:?usage: e2e_task1.sh <model-folder>}
+MODEL_SRC=${1:?usage: e2e_hub.sh <model-folder>}
 HUB_DIR=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d -t hub-e2e)
 HUB_UID=$(id -u)
@@ -116,4 +116,4 @@ contains "logs forbidden models" "forbidden customer=globex" "$logs"
 contains "logs downloads with byte range" "file=model.safetensors bytes=500000000-1629437146/1629437147" "$logs"
 
 echo
-if [ "$FAILED" -eq 0 ]; then echo "TASK 1 END-TO-END: ALL CHECKS PASSED"; else echo "TASK 1 END-TO-END: $FAILED CHECK(S) FAILED"; exit 1; fi
+if [ "$FAILED" -eq 0 ]; then echo "MODEL HUB END-TO-END: ALL CHECKS PASSED"; else echo "MODEL HUB END-TO-END: $FAILED CHECK(S) FAILED"; exit 1; fi

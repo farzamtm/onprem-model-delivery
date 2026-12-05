@@ -1,15 +1,15 @@
-"""Follow the customer's Assigned Version on the Model Hub, without downtime (Stage 3.5).
+"""Follow the customer's Assigned Version on the Model Hub, without downtime.
 
 Used when INFERENCE_MODEL_VERSION and INFERENCE_MODEL_DIR are unset (ADR 0005, 0006):
 
 - At startup, `resolve_version` picks the Model Version to serve. It is the one in the
   pointer file `<models_dir>/<name>/.current` if that folder is on the volume, else the
-  newest complete one on the volume (e.g. from a pinned Stage 3 setup), so a restart or
+  newest complete one on the volume (e.g. from a setup with a pinned version), so a restart or
   an upgrade needs no network. Only with an empty volume does it ask the Model Hub for
   the Assigned Version and download it first.
 - While serving, the `Updater` thread asks the Model Hub every
   INFERENCE_UPDATE_INTERVAL_SECONDS. When the Assigned Version differs from the one
-  served, it downloads it next to the running one (same download step as Stage 3: one
+  served, it downloads it next to the running one (same download step as on first start: one
   domain, no redirects, every sha256 checked), loads it into a second ModelSlot while
   the old one keeps answering, writes the pointer file and switches in one step. Model
   Versions other than the new and the replaced one are then deleted.
@@ -102,7 +102,7 @@ def resolve_version(
     """The model folder to serve at startup when following the Assigned Version.
 
     Without network: the version in the pointer file if it's on the volume, else the
-    newest complete Model Version on the volume (e.g. left by a pinned Stage 3 setup); the
+    newest complete Model Version on the volume (e.g. left by a setup with a pinned version); the
     updater then switches to the Assigned Version once serving. Only with an empty
     volume, and with `download`, is the Assigned Version downloaded first. Raises
     DownloadError if there is nothing to serve.

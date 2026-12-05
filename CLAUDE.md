@@ -1,14 +1,21 @@
 # CLAUDE.md
 
-Portfolio project: deliver ML models to a customer's on-prem server whose firewall allows only the Docker registry and **one** of our domains. `README.md` explains in German how to run and use the project.
+Portfolio project: deliver ML models to a customer's on-prem server whose firewall allows only the Docker registry and **one** of our domains. There is no production operation and no real customer; the customer setup and cloud hosting are a scenario and a concept. `README.md` is the landing page and explains how to run and use the project. All docs are in English; keep them that way.
 
-## Current scope
+## Scope
 
-Stages 1–3: the **Model Hub** (`hub/`), a private, token-protected service on our subdomain that serves models, and the **Inference Server** (`inference/`), which classifies text on the customer's server with a Model Version from a local folder. Its Docker image holds no model and downloads the Model Version from the Model Hub on first start (Stage 3). **Stage 3.5**: updates without downtime (the Model Hub assigns a Model Version per customer, ADR 0005; an Inference Server without a pinned version polls for it and switches in the background, ADR 0006, `updater.py`) and a language model as a Model Version (`/v1/model/generative`, ADR 0007, `generator.py`; the model's `config.json` decides classify or generate, `engines.py`). **Stage 4**: the presentation, in German: `docs/task4-presentation.md` (write-up) and `slides/presentation.md` (Marp deck, build steps in `slides/README.md`). Keep changes inside the current tasks unless asked.
+- **Model Hub** (`hub/`): a private, token-protected service on our subdomain that serves Model Versions and assigns one per customer (ADR 0005).
+- **Inference Server** (`inference/`): runs on the customer's server and serves a Model Version from a local folder, either a classifier (`/v1/model/classifier`) or a language model (`/v1/model/generative`, ADR 0007, `generator.py`); the model's `config.json` decides classify or generate (`engines.py`).
+- **Docker image without the model:** the Inference Server's image holds no model and downloads its Model Version from the Model Hub on first start.
+- **Zero-downtime updates:** an Inference Server without a pinned version polls the Model Hub for its assigned Model Version and switches in the background (ADR 0006, `updater.py`).
+- **Write-up and slides:** `docs/overview.md` (full write-up) and `slides/presentation.md` (Marp deck, build steps in `slides/README.md`).
+
+Keep changes inside these components unless asked.
 
 ## Read before changing
 
-- **Task summaries:** `docs/task1-model-hub.md`, `docs/task2-inference-server.md`, `docs/task3-docker.md` and `docs/task35-zero-downtime-updates.md`, what was built, why, and the proof. Update them when behaviour changes. `docs/task4-presentation.md`, its English version `docs/task4-presentation-en.md` and `slides/presentation.md` repeat their numbers and claims; update those too.
+- **Component docs:** `docs/model-hub.md`, `docs/inference-server.md`, `docs/docker-model-download.md` and `docs/zero-downtime-updates.md`, what was built, why, and the proof. Update them when behaviour changes. `docs/overview.md`, `slides/presentation.md` and `README.md` repeat their numbers and claims; update those too.
+- **End-to-end checks** (real model in Docker): `hub/scripts/e2e_hub.sh` (Model Hub), `inference/scripts/e2e_download.sh` (download on first start), `inference/scripts/e2e_updates.sh` (zero-downtime updates), `inference/scripts/e2e_generate.sh` (language model).
 - **Architecture decisions:** `docs/adr/`. Read these before changing how models are hosted, served or authenticated. ADR 0001 explains why the hub streams files itself.
 - **Hosting options and requirements:** `docs/model-hosting-options.md`, for comparing approaches or justifying trade-offs.
 - **Domain terms:** `GLOSSARY.md`. Use its terms (Model Hub, Model Version, Manifest, Customer Token, Inference Server, API Key) in code, docs and commits.
@@ -31,7 +38,7 @@ uv run ruff check . && uv run ruff format --check . && uv run pytest
 
 - `pytest` fails below **100% line and branch coverage** and on any warning. Cover new code with tests; CI enforces the same.
 - **API change:** regenerate `docs/openapi.json` in the project (`uv run model-hub openapi > docs/openapi.json`, or `uv run inference-server openapi > docs/openapi.json`); a test fails while it's stale.
-- **The Inference Server talks only to the Model Hub, and only to download:** the download step (Stage 3) and the updater's `GET …/assigned` (Stage 3.5) may call the configured Model Hub URL and nothing else. It follows no redirects, requires `https` (except an explicit local opt-in), and never logs the Customer Token. Serving stays offline: the model loads only from a local folder (`local_files_only`, `HF_HUB_OFFLINE`), only from safetensors, never with `trust_remote_code`. Tests block network access, so the hub is mocked in tests; keep it that way. Never log request texts, chat messages or generated answers.
+- **The Inference Server talks only to the Model Hub, and only to download:** the download on first start and the updater's `GET …/assigned` may call the configured Model Hub URL and nothing else. It follows no redirects, requires `https` (except an explicit local opt-in), and never logs the Customer Token. Serving stays offline: the model loads only from a local folder (`local_files_only`, `HF_HUB_OFFLINE`), only from safetensors, never with `trust_remote_code`. Tests block network access, so the hub is mocked in tests; keep it that way. Never log request texts, chat messages or generated answers.
 - **Logging:** each project has a `logs.py` (UTC timestamps, request ids, one format for uvicorn too); keep the two alike. Log with `key=value`, quote values that come from the request (`%r`), and never log secrets or customer texts.
 - **New dependency:** confirm the package is the genuine one (publisher, source repo), then run the `pip-audit` step from the project's CI workflow (`hub-ci.yml` or `inference-ci.yml`).
 - **New GitHub Action:** pin it to a full commit SHA with the tag in a comment.

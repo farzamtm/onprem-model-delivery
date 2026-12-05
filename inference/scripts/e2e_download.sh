@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end check of Stage 3: an Inference Server container without a model downloads
-# the Model Version from the Model Hub on first start, and only then.
+# End-to-end check of the download on first start: an Inference Server container without a
+# model downloads the Model Version from the Model Hub on first start, and only then.
 #
-#   inference/scripts/e2e_task3.sh <model-folder>
+#   inference/scripts/e2e_download.sh <model-folder>
 #
 # <model-folder> is a save_pretrained() folder of facebook/bart-large-mnli (see
 # hub/README.md), or a published Model Version folder such as
@@ -12,7 +12,7 @@
 # the script exits 1 if any check fails.
 set -euo pipefail
 
-MODEL_SRC=$(cd "${1:?usage: e2e_task3.sh <model-folder>}" && pwd)
+MODEL_SRC=$(cd "${1:?usage: e2e_download.sh <model-folder>}" && pwd)
 INF_DIR=$(cd "$(dirname "$0")/.." && pwd)
 HUB_DIR=$(cd "$INF_DIR/../hub" && pwd)
 WORK=$(mktemp -d -t inference-e2e)
@@ -22,7 +22,7 @@ export COMPOSE_PROJECT_NAME=inference-e2e COMPOSE_PROFILES=local-hub
 export HUB_DATA_DIR=$WORK/data HUB_PORT=8089 INFERENCE_PORT=8001 HUB_UID HUB_GID
 export MODEL_HUB_STORAGE_DIR=$HUB_DATA_DIR/models MODEL_HUB_TOKENS_FILE=$HUB_DATA_DIR/tokens/tokens.json
 export INFERENCE_HUB_URL=http://model-hub:8080 INFERENCE_HUB_ALLOW_HTTP=true INFERENCE_HUB_TOKEN_FILE=$WORK/hub_token
-export INFERENCE_MODEL_VERSION=v1 # pinned: Stage 3 without updates (e2e_task35.sh covers those)
+export INFERENCE_MODEL_VERSION=v1 # pinned: no updates (e2e_updates.sh covers those)
 INFERENCE_API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 export INFERENCE_API_KEY
 I=http://127.0.0.1:$INFERENCE_PORT

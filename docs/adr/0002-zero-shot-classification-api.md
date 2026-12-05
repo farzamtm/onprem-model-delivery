@@ -12,8 +12,8 @@ score for every label. The labels are not fixed in the model.
 
 ## Why
 
-- The model is already published as a Model Version on the Model Hub (Stage 1, 1.6 GB, checksums
-  verified), so Stage 3 can show the whole chain hub → download → inference with no new model.
+- The model is already published as a Model Version on the Model Hub (1.6 GB, checksums
+  verified), so the download on first start can show the whole chain hub → download → inference with no new model.
 - It fits the suggested model size (500 MB to 12 GB) and is large enough that shipping it
   inside the image hurts, which is the problem this project solves.
 - One model serves any labelling need; a new set of labels doesn't need a new Model Version.

@@ -97,7 +97,7 @@ def test_missing_env_file_uses_environment_only(
     assert load_settings(tmp_path / "missing.env").model_dir == Path("models/current")
 
 
-# --- Download settings (Stage 3) ---------------------------------------------------------
+# --- Download settings -------------------------------------------------------------------
 
 
 def test_model_dir_from_name_and_version() -> None:
@@ -177,7 +177,7 @@ def test_customer_token_is_hidden_in_output() -> None:
     assert token not in str(settings.model_dump())
 
 
-# --- Following the Assigned Version (Stage 3.5) ------------------------------------------
+# --- Following the Assigned Version (the updater) ----------------------------------------
 
 _HUB = {"hub_url": "https://hub.example.com", "model_name": "demo-model"}
 

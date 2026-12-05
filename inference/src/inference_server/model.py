@@ -9,7 +9,7 @@ instead of a server that stays up but can never classify.
 
 When the server follows the Assigned Version, the updater loads the next Model Version
 into a second ModelSlot while the first keeps answering, then makes it the ActiveModel's
-slot in one step (updater.py, Stage 3.5).
+slot in one step (updater.py).
 """
 
 import logging

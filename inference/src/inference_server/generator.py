@@ -1,4 +1,4 @@
-"""Text generation with a Hugging Face causal language model from a local folder (Stage 3.5).
+"""Text generation with a Hugging Face causal language model from a local folder.
 
 The caller sends a chat (system, user and assistant messages); the model's own chat
 template turns it into the prompt, and the model writes the assistant's next message.

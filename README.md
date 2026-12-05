@@ -1,68 +1,78 @@
-# On-Prem ML: Modelle über eine Domain ausliefern, Updates ohne Ausfall
+# On-Prem ML: deliver models over one domain, update without downtime
 
-Dieses Repository ist ein **Portfolio-Projekt**. Es gibt keinen produktiven Betrieb und keine echten Kunden; alles läuft und wird lokal getestet.
+An ML model has to run on a customer's own server, and that server's firewall lets through only the Docker registry and **one** of our domains. No Hugging Face, no Blob Storage, no CDN. This project solves that by delivering the model separately from the software: a private **Model Hub** on our domain serves fixed Model Versions, and an **Inference Server** at the customer downloads its Model Version once, checks every file and serves predictions offline.
 
-**Das Szenario:** Ein ML-Modell läuft auf dem Server eines Kunden, dessen Firewall nur die Docker-Registry und **eine** Domain von uns durchlässt. Die Lösung liefert das Modell getrennt von der Software aus: Das Docker-Image enthält kein Modell mehr. Der Server lädt das Modell einmal von unserer Domain, prüft jede Datei und wechselt später ohne Ausfall auf neue Modellversionen.
+> **Portfolio project.** There is no production operation and there are no real customers. The customer setup and the cloud hosting are a scenario and a concept; everything here runs and is tested locally.
 
-- **Die Lösung, erklärt und präsentiert:** [docs/task4-presentation.md](docs/task4-presentation.md) (Deutsch), [docs/task4-presentation-en.md](docs/task4-presentation-en.md) (Englisch), Folien in [slides/](slides/)
-- **Diese Datei:** wie du das Projekt startest und benutzt, Schritt für Schritt; englische Fassung: [README.en.md](README.en.md)
+**Key properties**
 
-## Inhalt
+- **One domain:** every byte the customer downloads comes from the Model Hub's own domain. It streams files itself and never redirects to storage on another host.
+- **Checksummed downloads:** every file in a Model Version's Manifest has a sha256 checksum, checked on download. Models are served only as `safetensors`, so loading a model can't run code.
+- **Image without model:** the Docker image holds only the software. The Inference Server downloads its Model Version on first start and keeps it on a volume; a restart needs no network.
+- **Zero-downtime switch:** the Model Hub assigns a Model Version per customer. The Inference Server notices, downloads the new version in the background and switches without dropping a request; a language model ships the same way.
+- **Tested:** both services are held at 100 % line and branch coverage, with end-to-end checks against real models in Docker.
 
-1. [Überblick: Architektur und Abläufe](#1-überblick)
-2. [Voraussetzungen](#2-voraussetzungen)
-3. [Schnellstart: ein Befehl](#3-schnellstart-ein-befehl)
-4. [Schritt für Schritt: alles lokal ausprobieren](#4-schritt-für-schritt-alles-lokal-ausprobieren)
-5. [Konzept: so liefe es beim Kunden](#5-konzept-so-liefe-es-beim-kunden)
-6. [Ein anderes Modell verwenden](#6-ein-anderes-modell-verwenden)
-7. [Benutzung: die Schnittstellen](#7-benutzung-die-schnittstellen)
-8. [Häufige Probleme](#8-häufige-probleme)
-9. [Entwicklung und Tests](#9-entwicklung-und-tests)
-10. [Projektstruktur und Dokumentation](#10-projektstruktur-und-dokumentation)
+**Where to read on**
 
-## 1. Überblick
+- **The full write-up** (problem, options, trade-offs, next steps): [docs/overview.md](docs/overview.md); the slide deck is in [slides/](slides/)
+- **This file:** how you start and use the project, step by step
 
-Das Projekt besteht aus zwei Diensten:
+## Contents
 
-| Dienst | Ordner | Läuft bei | Aufgabe |
+1. [Overview: architecture and flows](#1-overview)
+2. [Prerequisites](#2-prerequisites)
+3. [Quick start: one command](#3-quick-start-one-command)
+4. [Step by step: try everything locally](#4-step-by-step-try-everything-locally)
+5. [Concept: how it would run at the customer](#5-concept-how-it-would-run-at-the-customer)
+6. [Using a different model](#6-using-a-different-model)
+7. [Usage: the interfaces](#7-usage-the-interfaces)
+8. [Common problems](#8-common-problems)
+9. [Development and tests](#9-development-and-tests)
+10. [Project structure and documentation](#10-project-structure-and-documentation)
+
+## 1. Overview
+
+The project consists of two services:
+
+| Service | Folder | Runs at | Purpose |
 |---|---|---|---|
-| **Model Hub** | [`hub/`](hub/) | uns, auf unserer Domain | stellt Modelle in festen Versionen bereit, nur mit Schlüssel (Customer Token) |
-| **Inference Server** | [`inference/`](inference/) | dem Kunden, als Docker-Container | lädt das Modell vom Model Hub, beantwortet Anfragen der Anwendungen des Kunden |
+| **Model Hub** | [`hub/`](hub/) | us, on our domain | provides models in fixed versions, only with a key (Customer Token) |
+| **Inference Server** | [`inference/`](inference/) | the customer, as a Docker container | downloads the model from the Model Hub, answers requests from the customer's applications |
 
-### Architektur
+### Architecture
 
 ```mermaid
 flowchart LR
-    subgraph uns["Bei uns: eine Domain, z. B. models.example.com"]
-        team(["ML-Team"])
+    subgraph uns["Our side: one domain, e.g. models.example.com"]
+        team(["ML team"])
         cli["model-hub CLI<br/>publish · token add · assign"]
         hub["Model Hub<br/>FastAPI"]
-        models[("Model Versions<br/>mit Manifest (sha256)")]
-        keys[("Customer Tokens (nur Hash)<br/>Assigned Versions")]
+        models[("Model Versions<br/>with Manifest (sha256)")]
+        keys[("Customer Tokens (hash only)<br/>Assigned Versions")]
     end
-    subgraph kunde["Server des Kunden"]
-        inf["Inference Server<br/>Docker, Image ohne Modell"]
+    subgraph kunde["Customer's server"]
+        inf["Inference Server<br/>Docker, image without model"]
         vol[("Volume /models<br/>Model Versions")]
-        apps(["Anwendungen des Kunden"])
+        apps(["Customer's applications"])
     end
-    registry[["Docker-Registry"]]
+    registry[["Docker registry"]]
 
     team --> cli
     cli --> models
     cli --> keys
     hub --- models
     hub --- keys
-    inf -- "HTTPS + Customer Token<br/>nur ausgehend, keine Umleitung" --> hub
+    inf -- "HTTPS + Customer Token<br/>outbound only, no redirect" --> hub
     inf <--> vol
-    apps -- "/v1/model/classifier · /v1/model/generative<br/>mit API Key" --> inf
-    registry -. "Image: nur Software" .-> inf
+    apps -- "/v1/model/classifier · /v1/model/generative<br/>with API Key" --> inf
+    registry -. "Image: software only" .-> inf
 ```
 
-- **Nur ausgehend:** Der Inference Server fragt, der Model Hub antwortet. Beim Kunden muss kein Port geöffnet werden, und jedes Byte kommt von unserer einen Domain.
-- **Zwei Schlüssel:** Der **Customer Token** erlaubt dem Server das Herunterladen vom Model Hub. Der **API Key** erlaubt den Anwendungen des Kunden, den Server zu benutzen.
-- **Modell und Software getrennt:** Die Docker-Registry liefert nur das Image. Das Modell kommt einmal vom Model Hub und bleibt auf dem Volume.
+- **Outbound only:** The Inference Server asks, the Model Hub answers. No port has to be opened at the customer, and every byte comes from our one domain.
+- **Two keys:** The **Customer Token** allows the server to download from the Model Hub. The **API Key** allows the customer's applications to use the server.
+- **Model and software separate:** The Docker registry delivers only the image. The model comes once from the Model Hub and stays on the volume.
 
-### Ablauf: erster Start und Neustart
+### Flow: first start and restart
 
 ```mermaid
 sequenceDiagram
@@ -70,135 +80,135 @@ sequenceDiagram
     participant I as Inference Server
     participant V as Volume /models
     participant H as Model Hub
-    I->>V: Ist die Model Version schon da?
-    alt Neustart: schon da
-        V-->>I: ja
-        I->>I: Modell laden, bereit nach ca. 5 s
-    else erster Start: fehlt
-        I->>H: GET …/assigned: welche Version?
+    I->>V: Is the Model Version already there?
+    alt Restart: already there
+        V-->>I: yes
+        I->>I: load model, ready after approx. 5 s
+    else first start: missing
+        I->>H: GET …/assigned: which version?
         H-->>I: v1
         I->>H: GET …/v1/manifest
-        H-->>I: Dateien mit Größe und sha256
-        loop jede Datei
-            I->>H: GET …/v1/files/… (abgebrochen? dort weitermachen)
-            H-->>I: Datei, vom Model Hub selbst gesendet
-            I->>I: sha256 prüfen
+        H-->>I: files with size and sha256
+        loop each file
+            I->>H: GET …/v1/files/… (interrupted? continue from there)
+            H-->>I: file, sent by the Model Hub itself
+            I->>I: check sha256
         end
-        I->>V: versteckten Teilordner in einem Schritt umbenennen
-        I->>I: Modell laden, bereit (lokal 10 bis 40 s bei 1,6 GB)
+        I->>V: rename hidden partial folder in one step
+        I->>I: load model, ready (locally 10 to 40 s for 1.6 GB)
     end
 ```
 
-Ein halb geladenes Modell wird nie benutzt: Der Ordner der Model Version entsteht erst, wenn jede Prüfsumme stimmt.
+A half-downloaded model is never used: the Model Version's folder appears only once every checksum matches.
 
-### Ablauf: Update ohne Ausfall
+### Flow: update without downtime
 
 ```mermaid
 sequenceDiagram
-    participant W as wir
+    participant W as we
     participant H as Model Hub
     participant I as Inference Server
-    participant A as Anwendungen
+    participant A as Applications
     W->>H: model-hub assign v2
-    I->>H: GET …/assigned (alle 5 min)
-    H-->>I: v2 (bisher v1)
-    par v1 antwortet weiter
+    I->>H: GET …/assigned (every 5 min)
+    H-->>I: v2 (previously v1)
+    par v1 keeps answering
         A->>I: POST /v1/model/classifier
-        I-->>A: Antwort von v1
-    and im Hintergrund
-        I->>H: v2 herunterladen, jede sha256 prüfen
-        I->>I: v2 in den Speicher laden
+        I-->>A: answer from v1
+    and in the background
+        I->>H: download v2, check every sha256
+        I->>I: load v2 into memory
     end
-    I->>I: umschalten, ein Schritt
+    I->>I: switch, one step
     A->>I: POST /v1/model/classifier
-    I-->>A: Antwort von v2
-    Note over I: v1 bleibt auf dem Volume:<br/>Rollback = v1 wieder zuweisen
+    I-->>A: answer from v2
+    Note over I: v1 stays on the volume:<br/>rollback = assign v1 again
 ```
 
-Schlägt etwas fehl (Model Hub nicht erreichbar, Download oder Laden kaputt), läuft die alte Version einfach weiter.
+If something fails (Model Hub unreachable, download or loading broken), the old version simply keeps running.
 
-### Ablauf: eine Anfrage
+### Flow: a request
 
 ```mermaid
 flowchart LR
-    req(["POST /v1/model/classifier<br/>Authorization: Bearer API Key"]) --> auth{"API Key richtig?"}
-    auth -- nein --> e401["401"]
-    auth -- ja --> lim{"innerhalb der Grenzen?"}
-    lim -- nein --> e422["422"]
-    lim -- ja --> busy{"Modell frei?"}
-    busy -- "nach 30 s nicht" --> e503["503 + Retry-After"]
-    busy -- ja --> model["Modell rechnet<br/>offline"]
-    model --> ok(["200: Labels mit Wahrscheinlichkeit<br/>und Model Version"])
+    req(["POST /v1/model/classifier<br/>Authorization: Bearer API Key"]) --> auth{"API Key correct?"}
+    auth -- no --> e401["401"]
+    auth -- yes --> lim{"within the limits?"}
+    lim -- no --> e422["422"]
+    lim -- yes --> busy{"model free?"}
+    busy -- "not after 30 s" --> e503["503 + Retry-After"]
+    busy -- yes --> model["model computes<br/>offline"]
+    model --> ok(["200: labels with probability<br/>and Model Version"])
 ```
 
-Protokolliert werden nur Anzahlen und Zeiten, nie die Texte des Kunden oder der API Key.
+Only counts and times are logged, never the customer's texts or the API Key.
 
-Die wichtigsten Begriffe (ausführlich in [GLOSSARY.md](GLOSSARY.md)):
+The most important terms (in detail in [GLOSSARY.md](GLOSSARY.md)):
 
-| Begriff | Bedeutung |
+| Term | Meaning |
 |---|---|
-| **Model Version** | eine feste Version eines Modells, z. B. `bart-large-mnli` `v1`; ändert sich nie |
-| **Manifest** | Liste aller Dateien einer Model Version mit Größe und sha256-Prüfsumme |
-| **Customer Token** | Schlüssel eines Kunden zum Herunterladen vom Model Hub |
-| **Assigned Version** | die Model Version, die ein Kunde gerade nutzen soll |
-| **API Key** | Schlüssel, mit dem die Anwendungen des Kunden den Inference Server aufrufen |
+| **Model Version** | a fixed version of a model, e.g. `bart-large-mnli` `v1`; never changes |
+| **Manifest** | list of all files of a Model Version with size and sha256 checksum |
+| **Customer Token** | a customer's key for downloading from the Model Hub |
+| **Assigned Version** | the Model Version a customer should currently use |
+| **API Key** | key with which the customer's applications call the Inference Server |
 
-## 2. Voraussetzungen
+## 2. Prerequisites
 
-- **macOS oder Linux** mit einer Shell (bash oder zsh)
-- **Docker** mit Compose v2 (`docker compose version`), mindestens **4 GB Arbeitsspeicher** für Docker; beim Umschalten auf eine neue Version sind kurz zwei Modelle geladen
-- **[uv](https://docs.astral.sh/uv/)** (Python-Paketmanager; installiert Python bei Bedarf selbst), **curl** und **python3**: nur für `./demo.sh` und Abschnitt 4. Der Weg „Nur mit Docker“ in Abschnitt 3 braucht sie nicht, dafür Docker Engine 26 oder neuer (`docker version`)
-- **etwa 10 GB freier Speicherplatz** (Klassifikator 1,6 GB, Sprachmodell 1 GB, Docker-Images rund 2 GB, Platz für weitere Versionen)
-- frei: die Ports **8080** (Model Hub) und **8000** (Inference Server); andere Ports mit `HUB_PORT` und `INFERENCE_PORT`
+- **macOS or Linux** with a shell (bash or zsh)
+- **Docker** with Compose v2 (`docker compose version`), at least **4 GB of memory** for Docker; when switching to a new version, two models are loaded for a short time
+- **[uv](https://docs.astral.sh/uv/)** (Python package manager; installs Python itself if needed), **curl** and **python3**: only for `./demo.sh` and section 4. The "Docker only" route in section 3 doesn't need them, but needs Docker Engine 26 or newer (`docker version`)
+- **about 10 GB of free disk space** (classifier 1.6 GB, language model 1 GB, Docker images around 2 GB, room for further versions)
+- free: ports **8080** (Model Hub) and **8000** (Inference Server); other ports with `HUB_PORT` and `INFERENCE_PORT`
 
-## 3. Schnellstart: ein Befehl
+## 3. Quick start: one command
 
 ```bash
 git clone https://github.com/farzamtm/onprem-model-delivery.git
-cd constrained-mlops
-./demo.sh            # zeigt alle Befehle
-./demo.sh up         # richtet alles ein und startet die Docker-Container
+cd onprem-model-delivery
+./demo.sh            # shows all commands
+./demo.sh up         # sets everything up and starts the Docker containers
 ```
 
-`./demo.sh up` erledigt die Schritte aus Abschnitt 4 automatisch: Es lädt das Modell (zuerst das Sprachmodell Qwen2.5-0.5B-Instruct, rund 1 GB, nur beim ersten Mal), veröffentlicht es im Model Hub, legt Customer Token und API Key an, weist die Version zu, startet beide Dienste in Docker, wartet, bis der Inference Server bereit ist, und testet das Modell: der Klassifikator ordnet einen Beispieltext ein, das Sprachmodell beantwortet eine Frage. Der erste Lauf dauert einige Minuten (Images bauen, Modell laden), spätere Läufe Sekunden. Die Ausgabe des Skripts ist Englisch.
+`./demo.sh up` does the steps from section 4 automatically: it downloads the model (first the language model Qwen2.5-0.5B-Instruct, around 1 GB, only the first time), publishes it in the Model Hub, creates the Customer Token and API Key, assigns the version, starts both services in Docker, waits until the Inference Server is ready, and tests the model: the classifier classifies an example text, the language model answers a question. The first run takes a few minutes (building images, downloading the model), later runs take seconds. The script's output is in English.
 
-**Nur mit Docker, ohne uv, curl und python3:**
+**Docker only, without uv, curl and python3:**
 
 ```bash
-docker compose up -d                                    # vorbereiten, bauen, starten
-docker compose logs -f setup inference                  # fertig bei „model ready“
-docker compose exec inference cat /run/setup/api_key    # API Key für Anfragen
-docker compose down -v                                  # alles stoppen und löschen, auch Downloads
+docker compose up -d                                    # prepare, build, start
+docker compose logs -f setup inference                  # done at "model ready"
+docker compose exec inference cat /run/setup/api_key    # API Key for requests
+docker compose down -v                                  # stop and delete everything, downloads included
 ```
 
-Der einmalige Dienst `setup` ([`scripts/docker_setup.py`](scripts/docker_setup.py)) erledigt die Schritte 2 bis 5 aus Abschnitt 4 im Image des Model Hub: Modell von Hugging Face laden (feste Revision, nur safetensors, Größe und Prüfsumme jeder Datei gegen Hugging Face geprüft), als v1 veröffentlichen, Customer Token und API Key anlegen, v1 zuweisen. Erst danach starten Model Hub und Inference Server. Erledigte Schritte überspringt er, ein zweites `docker compose up` dauert Sekunden. Klassifikator statt Sprachmodell: `INFERENCE_MODEL_NAME=bart-large-mnli docker compose up -d`. `setup` gibt es nur für den lokalen Lauf, beim Kunden läuft nur der Inference Server ([ADR 0004](docs/adr/0004-download-in-container-only-from-model-hub.md)). Update, Rollback und Chat bietet weiterhin `./demo.sh`.
+The one-off service `setup` ([`scripts/docker_setup.py`](scripts/docker_setup.py)) does steps 2 to 5 from section 4 in the Model Hub's image: download the model from Hugging Face (fixed revision, safetensors only, size and checksum of every file checked against Hugging Face), publish it as v1, create the Customer Token and API Key, assign v1. Only then do the Model Hub and Inference Server start. It skips steps already done, so a second `docker compose up` takes seconds. Classifier instead of language model: `INFERENCE_MODEL_NAME=bart-large-mnli docker compose up -d`. `setup` exists only for the local run; at the customer only the Inference Server runs ([ADR 0004](docs/adr/0004-download-in-container-only-from-model-hub.md)). Update, rollback and chat are still provided by `./demo.sh`.
 
-**Mit dem Modell reden:** Ein Inference Server bedient immer ein Modell; `./demo.sh up` startet ihn mit dem Sprachmodell Qwen2.5-0.5B-Instruct (rund 1 GB, feste Revision). `./demo.sh chat` redet immer mit dem gerade aktiven Modell und schaltet nie selbst um:
+**Talking to the model:** An Inference Server always serves one model; `./demo.sh up` starts it with the language model Qwen2.5-0.5B-Instruct (around 1 GB, fixed revision). `./demo.sh chat` always talks to the currently active model and never switches on its own:
 
-- **Sprachmodell aktiv:** ein Chat im Terminal. Das Gespräch bleibt erhalten, bis du `/reset` eingibst. Eine Antwort dauert auf der CPU einige Sekunden.
-- **Klassifikator aktiv:** du gibst einen Text ein und bekommst eine Bewertung je Label. `/labels` zeigt die Labels, `/labels finance, complaint, praise` setzt neue, `/multi` erlaubt, dass mehrere Labels zugleich passen.
+- **Language model active:** a chat in the terminal. The conversation is kept until you enter `/reset`. An answer takes a few seconds on the CPU.
+- **Classifier active:** you enter a text and get a score per label. `/labels` shows the labels, `/labels finance, complaint, praise` sets new ones, `/multi` allows several labels to fit at once.
 
-`/exit` oder Strg+D beendet den Chat. Umschalten geht nur mit `./demo.sh classifier` (bart-large-mnli, beim ersten Mal 1,6 GB Download) und `./demo.sh llm`. Der jeweils andere Endpunkt antwortet solange mit `409`.
+`/exit` or Ctrl+D ends the chat. Switching is only possible with `./demo.sh classifier` (bart-large-mnli, 1.6 GB download the first time) and `./demo.sh llm`. Meanwhile the other endpoint answers with `409`.
 
-| Befehl | Was er tut |
+| Command | What it does |
 |---|---|
-| `./demo.sh` | zeigt alle Befehle mit Beschreibung |
-| `./demo.sh up` | richtet alles ein und startet es: lädt das aktive Modell von Hugging Face (nur beim ersten Mal, feste Revision, nur safetensors), veröffentlicht es als Model Version v1 im lokalen Model Hub, legt Customer Token und API Key an, weist v1 dem Demo-Kunden zu, baut und startet beide Container und schickt eine Testanfrage. Aktiv ist anfangs das Sprachmodell. Mehrfach ausführbar: Erledigte Schritte werden übersprungen. |
-| `./demo.sh chat` | redet im Terminal mit dem aktiven Modell und schaltet nie selbst um. Sprachmodell: ein Chat, das Gespräch bleibt erhalten, `/reset` beginnt neu. Klassifikator: Text eingeben, Bewertung je Label bekommen; `/labels` zeigt oder setzt die Labels, `/multi` lässt mehrere zugleich passen. `/exit` oder Strg+D beendet. |
-| `./demo.sh chat "Text"` | eine Frage an das Sprachmodell oder ein Text an den Klassifikator (mit den Standard-Labels), dann Ende |
-| `./demo.sh llm` | bedient das Sprachmodell Qwen2.5-0.5B-Instruct (`/v1/model/generative`); startet den Inference Server damit neu, beim ersten Mal rund 1 GB Download. Solange es aktiv ist, antwortet `/v1/model/classifier` mit `409`, und `chat` redet mit dem Sprachmodell. |
-| `./demo.sh classifier` | bedient den Klassifikator bart-large-mnli (`/v1/model/classifier`: Texte und Labels hinein, Bewertung je Label heraus); startet den Server damit neu, beim ersten Mal 1,6 GB Download. Solange er aktiv ist, antwortet `/v1/model/generative` mit `409`, und `chat` klassifiziert. |
-| `./demo.sh update` | rollt eine neue Model Version des aktiven Modells ohne Ausfall aus: veröffentlicht die nächste Version (für die Demo dieselben Dateien), weist sie zu und wartet, bis der Server sie im Hintergrund geladen hat und umschaltet. Bis dahin antwortet die alte Version. Danach eine Testanfrage. |
-| `./demo.sh rollback` | weist die Version wieder zu, die der Server beim letzten Umschalten ersetzt hat. Sie liegt noch auf seinem Volume und wird nur geladen, nie heruntergeladen. Vor dem ersten `update` gibt es keine solche Version; dann bricht das Skript mit einer Meldung ab. Danach eine Testanfrage. |
-| `./demo.sh status` | zeigt das aktive Modell und wo jede Version ist: welche antwortet, welche im Model Hub zugewiesen ist, welche auf dem Volume des Servers liegen und welche veröffentlicht sind; dazu die Adressen beider Dienste |
-| `./demo.sh down` | stoppt und entfernt beide Container und das Modell-Volume des Servers. Downloads, veröffentlichte Versionen, Schlüssel und Ports bleiben in `.demo/`, der nächste `./demo.sh up` geht schnell. |
-| `./demo.sh clean` | wie `down`, und löscht zusätzlich `.demo/` mit allem darin, auch die Downloads; der nächste `./demo.sh up` beginnt von vorn |
+| `./demo.sh` | shows all commands with a description |
+| `./demo.sh up` | sets everything up and starts it: downloads the active model from Hugging Face (only the first time, fixed revision, safetensors only), publishes it as Model Version v1 in the local Model Hub, creates the Customer Token and API Key, assigns v1 to the demo customer, builds and starts both containers and sends a test request. The language model is active at first. Can be run repeatedly: steps already done are skipped. |
+| `./demo.sh chat` | talks to the active model in the terminal and never switches on its own. Language model: a chat, the conversation is kept, `/reset` starts over. Classifier: enter text, get a score per label; `/labels` shows or sets the labels, `/multi` lets several fit at once. `/exit` or Ctrl+D ends it. |
+| `./demo.sh chat "Text"` | one question to the language model or one text to the classifier (with the default labels), then exits |
+| `./demo.sh llm` | serves the language model Qwen2.5-0.5B-Instruct (`/v1/model/generative`); restarts the Inference Server with it, around 1 GB download the first time. While it is active, `/v1/model/classifier` answers with `409`, and `chat` talks to the language model. |
+| `./demo.sh classifier` | serves the classifier bart-large-mnli (`/v1/model/classifier`: texts and labels in, score per label out); restarts the server with it, 1.6 GB download the first time. While it is active, `/v1/model/generative` answers with `409`, and `chat` classifies. |
+| `./demo.sh update` | rolls out a new Model Version of the active model without downtime: publishes the next version (for the demo, the same files), assigns it and waits until the server has loaded it in the background and switches. Until then the old version answers. Then a test request. |
+| `./demo.sh rollback` | assigns again the version before the one currently answering (not below v1). It is still on the server's volume and is only loaded, not downloaded. Then a test request. |
+| `./demo.sh status` | shows the active model and where each version is: which one answers, which one is assigned in the Model Hub, which ones are on the server's volume and which ones are published; plus the addresses of both services |
+| `./demo.sh down` | stops and removes both containers and the server's model volume. Downloads, published versions, keys and ports stay in `.demo/`, so the next `./demo.sh up` is fast. |
+| `./demo.sh clean` | like `down`, and also deletes `.demo/` with everything in it, including the downloads; the next `./demo.sh up` starts from scratch |
 
-**Ports:** Der Model Hub nutzt 8080, der Inference Server 8000. Ist ein Port schon von einem anderen Programm belegt, nimmt das Skript den nächsten freien, sagt das (z. B. `Port 8080 is taken by another program; the Model Hub uses port 8081.`) und merkt ihn sich in `.demo/ports` für `update`, `rollback` und `status`. Wer einen Port fest vorgeben will: `HUB_PORT=9080 INFERENCE_PORT=9000 ./demo.sh up`; ist der dann belegt, bricht das Skript mit einer Meldung ab.
+**Ports:** The Model Hub uses 8080, the Inference Server 8000. If a port is already taken by another program, the script takes the next free one, says so (e.g. `Port 8080 is taken by another program; the Model Hub uses port 8081.`) and remembers it in `.demo/ports` for `update`, `rollback` and `status`. To fix a port: `HUB_PORT=9080 INFERENCE_PORT=9000 ./demo.sh up`; if it is then taken, the script stops with a message.
 
-Alle Daten der Demo liegen in `.demo/` (nicht in git): heruntergeladene Modelle, Daten des Model Hub, Customer Token, API Key (`.demo/api_key`), das aktive Modell und die Ports. Am Ende zeigt das Skript die Adressen beider Dienste; die Beispiele unten nehmen Port 8000 für den Inference Server an.
+All demo data lives in `.demo/` (not in git): downloaded models, Model Hub data, Customer Token, API Key (`.demo/api_key`), the active model and the ports. At the end the script shows the addresses of both services; the examples below assume port 8000 for the Inference Server.
 
-Selbst eine Anfrage an den Klassifikator schicken (nach `./demo.sh classifier`):
+Send a request to the classifier yourself (after `./demo.sh classifier`):
 
 ```bash
 curl -H "Authorization: Bearer $(cat .demo/api_key)" -H 'Content-Type: application/json' \
@@ -206,7 +216,7 @@ curl -H "Authorization: Bearer $(cat .demo/api_key)" -H 'Content-Type: applicati
   http://127.0.0.1:8000/v1/model/classifier
 ```
 
-Oder an das Sprachmodell (nach `./demo.sh up` oder `./demo.sh llm`):
+Or to the language model (after `./demo.sh up` or `./demo.sh llm`):
 
 ```bash
 curl -H "Authorization: Bearer $(cat .demo/api_key)" -H 'Content-Type: application/json' \
@@ -214,45 +224,24 @@ curl -H "Authorization: Bearer $(cat .demo/api_key)" -H 'Content-Type: applicati
   http://127.0.0.1:8000/v1/model/generative
 ```
 
-Welcher der beiden Endpunkte antwortet, hängt vom aktiven Modell ab; der andere antwortet mit `409`. Der Chat-Client von `./demo.sh chat` liegt in [`scripts/demo_chat.py`](scripts/demo_chat.py).
+Which of the two endpoints answers depends on the active model; the other one answers with `409`. The chat client of `./demo.sh chat` is in [`scripts/demo_chat.py`](scripts/demo_chat.py).
 
-Wer verstehen will, was dabei passiert, geht die Schritte in Abschnitt 4 von Hand durch.
+If you want to understand what happens, go through the steps in section 4 by hand.
 
-### Einstellungen in `.env`-Dateien
+## 4. Step by step: try everything locally
 
-Alle Einstellungen lassen sich als Umgebungsvariablen oder in einer `.env`-Datei setzen (Umgebungsvariablen haben Vorrang). Jede Datei hat eine Vorlage `.env.example`; kopieren Sie sie nach `.env` und entfernen Sie das `#` vor den Zeilen, die Sie ändern wollen. `.env`-Dateien sind in `.gitignore` und werden nie committet.
+At the end, the Model Hub and Inference Server run on your machine. You classify a text, roll out an update without downtime and go back to the old version. All commands start in the repository's root folder.
 
-| Datei | Gilt für | Wird gelesen von |
-|---|---|---|
-| `.env` (hier im Hauptordner) | die lokale Demo: Modell, Ports, Update-Intervall | `docker compose up` in diesem Ordner |
-| `inference/.env` | den Inference Server und seine `inference/compose.yaml` | `inference-server serve` (im Ordner `inference/` oder mit `--env-file`) und `docker compose` in `inference/` |
-| `hub/.env` | den Model Hub | `model-hub` im Ordner `hub/` (oder `model-hub --env-file PFAD …`) |
-
-Jeder Dienst behält seine eigene Datei, weil der Model Hub bei uns und der Inference Server beim Kunden läuft: Ihre Geheimnisse (Customer Token, API Key) dürfen nie in derselben Datei stehen. In `hub/.env` stehen ohnehin keine Geheimnisse; Customer Tokens liegen dort nur als Hash in der Tokens-Datei.
-
-**Was muss gesetzt sein?**
-
-- **Pflicht ist nur `INFERENCE_API_KEY`** in `inference/.env`, für den Inference Server direkt (`inference-server serve`) und für `docker compose` im Ordner `inference/`. Mindestens 32 Zeichen, erzeugen mit `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Ohne ihn startet der Server nicht und nennt die fehlende Einstellung. Die Demo im Hauptordner legt ihn selbst an.
-- **Alles andere hat Standardwerte.** Im Hauptordner und in `hub/` ist eine `.env` also nur nötig, wenn Sie etwas ändern wollen.
-- **`./demo.sh` setzt Modell, Ports und Intervall selbst** und hat damit Vorrang vor der `.env` im Hauptordner. Die Datei gilt nur für ein einfaches `docker compose up`.
-- **Ist ein Port belegt,** tragen Sie in die `.env` im Hauptordner andere ein, z. B. `HUB_PORT=8081` und `INFERENCE_PORT=8001`. `./demo.sh` sucht selbst freie Ports.
-
-**Der Customer Token gehört in keine `.env`.** Beim Kunden liegt er in `inference/secrets/hub_token` und kommt als Docker-Secret in den Container; `INFERENCE_HUB_TOKEN_FILE` zeigt auf die Datei. So steht er nicht in `docker inspect` und nicht in den Umgebungsvariablen des Prozesses. Bei uns wird er nur einmal angezeigt (`model-hub token add`) und danach nicht als Klartext aufbewahrt: Der Model Hub braucht nur den Hash.
-
-## 4. Schritt für Schritt: alles lokal ausprobieren
-
-Am Ende laufen Model Hub und Inference Server auf deinem Rechner. Du klassifizierst einen Text, spielst ein Update ohne Ausfall ein und gehst auf die alte Version zurück. Alle Befehle starten im Hauptordner des Repositorys.
-
-### Schritt 1: Repository holen
+### Step 1: get the repository
 
 ```bash
 git clone https://github.com/farzamtm/onprem-model-delivery.git
-cd constrained-mlops
+cd onprem-model-delivery
 ```
 
-### Schritt 2: ein Modell herunterladen
+### Step 2: download a model
 
-Wir nehmen `facebook/bart-large-mnli` (1,6 GB), ein Modell zur Textklassifikation. Geladen werden nur die sicheren Dateien (safetensors, Konfiguration, Tokenizer) in einer festen Revision:
+We use `facebook/bart-large-mnli` (1.6 GB), a model for text classification. Only the safe files (safetensors, configuration, tokenizer) are downloaded, at a fixed revision:
 
 ```bash
 uvx --from huggingface_hub hf download facebook/bart-large-mnli \
@@ -260,7 +249,7 @@ uvx --from huggingface_hub hf download facebook/bart-large-mnli \
   config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json
 ```
 
-### Schritt 3: das Modell im Model Hub veröffentlichen
+### Step 3: publish the model in the Model Hub
 
 ```bash
 cd hub
@@ -271,44 +260,44 @@ export MODEL_HUB_ASSIGNMENTS_FILE=$PWD/data/tokens/assignments.json
 uv run model-hub publish /tmp/bart-large-mnli --model bart-large-mnli --version v1
 ```
 
-Das legt die Model Version `bart-large-mnli` `v1` in `hub/data/models/` an, mit einem Manifest, das Größe und sha256 jeder Datei enthält. Eine veröffentlichte Version lässt sich nicht überschreiben; eine Korrektur wird eine neue Version.
+This creates the Model Version `bart-large-mnli` `v1` in `hub/data/models/`, with a Manifest that contains the size and sha256 of every file. A published version can't be overwritten; a fix becomes a new version.
 
-### Schritt 4: einen Customer Token anlegen
+### Step 4: create a Customer Token
 
-Der Inference Server braucht einen Schlüssel, um vom Model Hub zu laden. Der Schlüssel wird **nur einmal** angezeigt; wir schreiben ihn direkt in die Datei, die Docker dem Container als Secret übergibt:
+The Inference Server needs a key to download from the Model Hub. The key is shown **only once**; we write it directly into the file that Docker passes to the container as a secret:
 
 ```bash
 mkdir -p ../inference/secrets
 uv run model-hub token add --customer acme --models '*' 2>/dev/null | tail -1 > ../inference/secrets/hub_token
 ```
 
-`--models '*'` erlaubt alle Modelle, damit du in Schritt 9 auch das Sprachmodell laden kannst. Beim echten Kunden nennst du nur seine Modelle, z. B. `--models bart-large-mnli`. Der Model Hub speichert nur einen Hash des Schlüssels; `inference/secrets/` ist nicht in git.
+`--models '*'` allows all models, so that you can also load the language model in step 9. For a real customer you name only their models, e.g. `--models bart-large-mnli`. The Model Hub stores only a hash of the key; `inference/secrets/` is not in git.
 
-### Schritt 5: dem Kunden eine Version zuweisen
+### Step 5: assign a version to the customer
 
-Der Inference Server fragt den Model Hub, welche Version er nutzen soll. Ohne Zuweisung startet er nicht.
+The Inference Server asks the Model Hub which version it should use. Without an assignment it doesn't start.
 
 ```bash
 uv run model-hub assign --customer acme --model bart-large-mnli --version v1
 cd ..
 ```
 
-### Schritt 6: Model Hub und Inference Server starten
+### Step 6: start the Model Hub and Inference Server
 
-Beide laufen als Docker-Container. Das Profil `local-hub` startet den Model Hub aus `hub/` gleich mit; beim Kunden läuft nur der Inference Server. (Die Schritte 2 bis 6 in einem Befehl, nur mit Docker: `docker compose up -d` im Hauptordner, siehe Abschnitt 3.)
+Both run as Docker containers. The `local-hub` profile also starts the Model Hub from `hub/`; at the customer only the Inference Server runs. (Steps 2 to 6 in one command, Docker only: `docker compose up -d` in the root folder, see section 3.)
 
 ```bash
 cd inference
-export HUB_UID=$(id -u) HUB_GID=$(id -g)       # der Model Hub liest die Token-Datei als dein Benutzer
+export HUB_UID=$(id -u) HUB_GID=$(id -g)       # the Model Hub reads the token file as your user
 export INFERENCE_API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-export INFERENCE_HUB_URL=http://model-hub:8080 INFERENCE_HUB_ALLOW_HTTP=true   # nur lokal: http statt https
-export INFERENCE_UPDATE_INTERVAL_SECONDS=10    # zum Ausprobieren alle 10 s nach Updates fragen (Standard: 300)
+export INFERENCE_HUB_URL=http://model-hub:8080 INFERENCE_HUB_ALLOW_HTTP=true   # local only: http instead of https
+export INFERENCE_UPDATE_INTERVAL_SECONDS=10    # for trying it out, ask for updates every 10 s (default: 300)
 
 docker compose --profile local-hub up -d --build
-docker compose logs -f inference               # mit Strg+C beenden, sobald „model ready“ erscheint
+docker compose logs -f inference               # stop with Ctrl+C as soon as "model ready" appears
 ```
 
-Beim ersten Start lädt der Server das Modell vom Model Hub (lokal in unseren Läufen 10 bis 40 Sekunden), prüft jede Prüfsumme und lädt es in den Speicher. Im Log steht dann zum Beispiel:
+On first start the server downloads the model from the Model Hub (locally 10 to 40 seconds in our runs), checks every checksum and loads it into memory. The log then shows, for example:
 
 ```text
 … downloading model=bart-large-mnli/v1 files=6 bytes=1632149330 from http://model-hub:8080
@@ -316,18 +305,18 @@ Beim ersten Start lädt der Server das Modell vom Model Hub (lokal in unseren L�
 … model ready model=bart-large-mnli/v1 seconds=0.8
 ```
 
-Prüfen, ob er bereit ist:
+Check whether it is ready:
 
 ```bash
 curl http://127.0.0.1:8000/ready
 # {"status":"ready","model":"bart-large-mnli","version":"v1",…}
 ```
 
-`INFERENCE_API_KEY` brauchst du in den nächsten Schritten. Bleib im selben Terminal, oder lass dir den Wert mit `echo $INFERENCE_API_KEY` anzeigen.
+You need `INFERENCE_API_KEY` in the next steps. Stay in the same terminal, or show the value with `echo $INFERENCE_API_KEY`.
 
-### Schritt 7: einen Text klassifizieren
+### Step 7: classify a text
 
-Du gibst Texte und die möglichen Kategorien (Labels) vor; das Modell bewertet, wie gut jede Kategorie passt:
+You provide texts and the possible categories (labels); the model scores how well each category fits:
 
 ```bash
 curl -H "Authorization: Bearer $INFERENCE_API_KEY" -H 'Content-Type: application/json' \
@@ -336,7 +325,7 @@ curl -H "Authorization: Bearer $INFERENCE_API_KEY" -H 'Content-Type: application
   http://127.0.0.1:8000/v1/model/classifier
 ```
 
-Antwort (gekürzt): die Kategorien nach Wahrscheinlichkeit, und welche Model Version geantwortet hat:
+Response (shortened): the categories by probability, and which Model Version answered:
 
 ```json
 {"model": "bart-large-mnli", "version": "v1",
@@ -345,9 +334,9 @@ Antwort (gekürzt): die Kategorien nach Wahrscheinlichkeit, und welche Model Ver
                          {"label": "sports", "score": 0.02}]}]}
 ```
 
-### Schritt 8: ein Update ohne Ausfall einspielen und zurückgehen
+### Step 8: roll out an update without downtime and go back
 
-Veröffentliche eine neue Version und weise sie dem Kunden zu. Zum Ausprobieren reichen dieselben Dateien als `v2`:
+Publish a new version and assign it to the customer. For trying it out, the same files as `v2` are enough:
 
 ```bash
 cd ../hub
@@ -357,7 +346,7 @@ cd ../inference
 docker compose logs -f inference
 ```
 
-Innerhalb von etwa 10 Sekunden bemerkt der Server die neue Zuweisung. Er lädt `v2` neben `v1`, lädt sie in den Speicher und schaltet um. `v1` beantwortet bis dahin weiter alle Anfragen:
+Within about 10 seconds the server notices the new assignment. It downloads `v2` next to `v1`, loads it into memory and switches. Until then `v1` keeps answering all requests:
 
 ```text
 … Assigned Version changed model=bart-large-mnli from=v1 to=v2, updating in the background
@@ -365,15 +354,15 @@ Innerhalb von etwa 10 Sekunden bemerkt der Server die neue Zuweisung. Er lädt `
 … switched model=bart-large-mnli from=v1 to=v2 seconds=4.3
 ```
 
-`curl http://127.0.0.1:8000/ready` zeigt jetzt `"version":"v2"`. **Zurück zur alten Version:** einfach wieder `v1` zuweisen. Sie liegt noch auf dem Volume, wird also nur geladen, nicht heruntergeladen:
+`curl http://127.0.0.1:8000/ready` now shows `"version":"v2"`. **Back to the old version:** simply assign `v1` again. It is still on the volume, so it is only loaded, not downloaded:
 
 ```bash
 (cd ../hub && uv run model-hub assign --customer acme --model bart-large-mnli --version v1)
 ```
 
-### Schritt 9 (optional): ein Sprachmodell
+### Step 9 (optional): a language model
 
-Statt zu klassifizieren kann der Inference Server auch Chat-Antworten schreiben. Lade `Qwen/Qwen2.5-0.5B-Instruct` (rund 1 GB), veröffentliche es und weise es zu:
+Instead of classifying, the Inference Server can also write chat answers. Download `Qwen/Qwen2.5-0.5B-Instruct` (around 1 GB), publish it and assign it:
 
 ```bash
 uvx --from huggingface_hub hf download Qwen/Qwen2.5-0.5B-Instruct \
@@ -388,7 +377,7 @@ cd ../inference
 INFERENCE_MODEL_NAME=qwen2.5-0.5b-instruct docker compose --profile local-hub up -d
 ```
 
-Sobald `/ready` 200 meldet:
+As soon as `/ready` reports 200:
 
 ```bash
 curl -H "Authorization: Bearer $INFERENCE_API_KEY" -H 'Content-Type: application/json' \
@@ -397,32 +386,32 @@ curl -H "Authorization: Bearer $INFERENCE_API_KEY" -H 'Content-Type: application
   http://127.0.0.1:8000/v1/model/generative
 ```
 
-Die Antwort dauert auf der CPU einige Sekunden. Welcher Endpunkt funktioniert, erkennt der Server am Modell selbst: Ein Sprachmodell beantwortet `/v1/model/generative`, ein Klassifikator `/v1/model/classifier`; der jeweils andere antwortet mit `409`. Zurück zum Klassifikator: denselben Befehl ohne `INFERENCE_MODEL_NAME=…` ausführen.
+The answer takes a few seconds on the CPU. The server tells from the model itself which endpoint works: a language model answers `/v1/model/generative`, a classifier `/v1/model/classifier`; the other one answers with `409`. Back to the classifier: run the same command without `INFERENCE_MODEL_NAME=…`.
 
-### Schritt 10: aufräumen
+### Step 10: clean up
 
 ```bash
-docker compose --profile local-hub down -v     # Container und das Modell-Volume entfernen
-(cd ../hub && uv run model-hub token list)     # Schlüssel anzeigen (ohne Geheimnis)
+docker compose --profile local-hub down -v     # remove the containers and the model volume
+(cd ../hub && uv run model-hub token list)     # list keys (without the secret)
 (cd ../hub && uv run model-hub token revoke <id>)
 ```
 
-Die veröffentlichten Versionen bleiben in `hub/data/models/`. Wenn du sie nicht mehr brauchst, löschst du den Ordner `hub/data/` von Hand.
+The published versions stay in `hub/data/models/`. If you don't need them any more, delete the `hub/data/` folder by hand.
 
-## 5. Konzept: so liefe es beim Kunden
+## 5. Concept: how it would run at the customer
 
-> **Nicht in Betrieb.** Es gibt keinen produktiven Model Hub und keinen Kunden-Server. Dieser Abschnitt beschreibt, wie die Lösung im Szenario eingesetzt würde. Ausprobiert und gemessen ist nur der lokale Ablauf aus den Abschnitten 3 und 4; die Docker-Images werden bei jedem Release in die GitHub Container Registry gebaut, aber nirgends betrieben.
+> **Not in operation.** There is no production Model Hub and no customer server. This section describes how the solution would be deployed in the scenario. Only the local flow from sections 3 and 4 has been tried and measured; the Docker images are built into the GitHub Container Registry with every release, but run nowhere.
 
-### Was wir tun würden
+### What we would do
 
-1. **Model Hub betreiben**, mit HTTPS auf unserer Subdomain (z. B. `models.example.com`). Das Image wird bei jedem Release veröffentlicht: `ghcr.io/farzamtm/model-hub:<version>`. Einstellungen und Volumes: [hub/README.md](hub/README.md#operating). (Geplant ist der Betrieb auf Azure; siehe [docs/task4-presentation.md](docs/task4-presentation.md), Abschnitt 3.)
-2. **Modell veröffentlichen:** `model-hub publish <ordner> --model <name> --version <version>`
-3. **Customer Token anlegen**, nur für die Modelle dieses Kunden: `model-hub token add --customer <kunde> --models <name>`. Den Schlüssel sicher an den Kunden übergeben.
-4. **Version zuweisen:** `model-hub assign --customer <kunde> --model <name> --version <version>`
+1. **Run the Model Hub**, with HTTPS on our subdomain (e.g. `models.example.com`). The image is published with every release: `ghcr.io/farzamtm/model-hub:<version>`. Settings and volumes: [hub/README.md](hub/README.md#operating). (Running it on Azure is planned; see [docs/overview.md](docs/overview.md), section 3.)
+2. **Publish the model:** `model-hub publish <folder> --model <name> --version <version>`
+3. **Create a Customer Token**, only for this customer's models: `model-hub token add --customer <customer> --models <name>`. Hand the key over to the customer securely.
+4. **Assign a version:** `model-hub assign --customer <customer> --model <name> --version <version>`
 
-### Was auf dem Server des Kunden liefe
+### What would run on the customer's server
 
-Dort liefe nur der Inference Server, als Image `ghcr.io/farzamtm/inference-server:<version>`; die Vorlage ist [inference/compose.yaml](inference/compose.yaml). Statt `build: .` trägt man dort das veröffentlichte Image ein.
+Only the Inference Server would run there, as the image `ghcr.io/farzamtm/inference-server:<version>`; the template is [inference/compose.yaml](inference/compose.yaml). Instead of `build: .` you enter the published image there.
 
 ```bash
 cd inference
@@ -431,182 +420,182 @@ export INFERENCE_API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsa
 INFERENCE_HUB_URL=https://models.example.com docker compose up -d
 ```
 
-- **Erster Start:** dauert so lange wie der Download, z. B. 12 GB über 50 Mbit/s etwa 32 Minuten. `INFERENCE_START_PERIOD` (Standard `30m`) muss diese Zeit abdecken, sonst meldet Docker den Container als *unhealthy*. Faustregel: Modellgröße ÷ Leitungsgeschwindigkeit, plus Reserve.
-- **Neustarts** laden nichts herunter; das Modell liegt auf dem Volume.
-- **Updates:** wir weisen eine neue Version zu (`model-hub assign`). Der Server fragt alle 5 Minuten nach und schaltet ohne Ausfall um. **Rollback:** die alte Version wieder zuweisen.
-- **Arbeitsspeicher:** beim Umschalten sind kurz zwei Modelle geladen. Das Speicherlimit des Containers muss **doppelt so groß wie das Modell** sein.
-- **Feste Version statt automatischer Updates:** `INFERENCE_MODEL_VERSION=v1` setzen. Dann fragt der Server nie nach, und ein Wechsel braucht einen Neustart.
-- **Neue Software** (ein neues Image) bedeutet einen kurzen Neustart von wenigen Sekunden; das Modell wird nicht neu geladen.
-- **Alle Einstellungen** stehen in [inference/README.md](inference/README.md#settings).
+- **First start:** takes as long as the download, e.g. 12 GB over 50 Mbit/s about 32 minutes. `INFERENCE_START_PERIOD` (default `30m`) must cover this time, otherwise Docker reports the container as *unhealthy*. Rule of thumb: model size ÷ line speed, plus a margin.
+- **Restarts** download nothing; the model is on the volume.
+- **Updates:** we assign a new version (`model-hub assign`). The server asks every 5 minutes and switches without downtime. **Rollback:** assign the old version again.
+- **Memory:** when switching, two models are loaded for a short time. The container's memory limit must be **twice the size of the model**.
+- **Fixed version instead of automatic updates:** set `INFERENCE_MODEL_VERSION=v1`. Then the server never asks, and a change needs a restart.
+- **New software** (a new image) means a short restart of a few seconds; the model is not downloaded again.
+- **All settings** are in [inference/README.md](inference/README.md#settings).
 
-### Was noch fehlt
+### What is still missing
 
-Für einen echten Betrieb fehlen vor allem drei Dinge (Details und Begründung: [docs/task4-presentation.md](docs/task4-presentation.md), Abschnitt 8):
+For real operation, three things are missing above all (details and reasoning: [docs/overview.md](docs/overview.md), section 8):
 
-- **Ein API Key je Anwendung:** Heute teilen alle Anwendungen eines Kunden einen API Key (`INFERENCE_API_KEY`). Ein Leck betrifft alle, und eine einzelne Anwendung lässt sich nicht sperren. Customer Tokens sind schon je Kunde.
-- **Rate Limits:** Weder Model Hub noch Inference Server begrenzen die Zahl der Anfragen. Sinnvoll wären Limits je Customer Token bzw. API Key und für fehlgeschlagene Anmeldungen (`429` mit `Retry-After`), ohne je einen gültigen Schlüssel zu sperren.
-- **SQLite statt JSON-Dateien:** Customer Tokens und Zuweisungen liegen in JSON-Dateien mit eigener Sperrdatei. Eine SQLite-Datei wäre der nächste Schritt, eine gemeinsame Datenbank wie PostgreSQL erst bei mehreren Instanzen des Model Hub.
+- **One API Key per application:** Today all of a customer's applications share one API Key (`INFERENCE_API_KEY`). A leak affects all of them, and a single application can't be blocked. Customer Tokens are already per customer.
+- **Rate limits:** Neither the Model Hub nor the Inference Server limits the number of requests. Limits per Customer Token or API Key and for failed logins (`429` with `Retry-After`) would make sense, without ever locking out a valid key.
+- **SQLite instead of JSON files:** Customer Tokens and assignments are stored in JSON files with their own lock file. A SQLite file would be the next step; a shared database such as PostgreSQL only with several instances of the Model Hub.
 
-## 6. Ein anderes Modell verwenden
+## 6. Using a different model
 
-Es gibt drei Fälle, vom kleinsten zum größten.
+There are three cases, from smallest to largest.
 
-### Fall 1: in der Demo zwischen den beiden vorbereiteten Modellen wechseln
+### Case 1: switch between the two prepared models in the demo
 
 ```bash
-./demo.sh llm          # Sprachmodell Qwen2.5-0.5B-Instruct  → /v1/model/generative
-./demo.sh classifier   # Klassifikator bart-large-mnli         → /v1/model/classifier
+./demo.sh llm          # language model Qwen2.5-0.5B-Instruct  → /v1/model/generative
+./demo.sh classifier   # classifier bart-large-mnli            → /v1/model/classifier
 ```
 
-Der Inference Server startet mit dem anderen Modell neu; beim ersten Mal wird es heruntergeladen. Danach redet `./demo.sh chat` mit diesem Modell (Abschnitt 3).
+The Inference Server restarts with the other model; the first time it is downloaded. After that, `./demo.sh chat` talks to this model (section 3).
 
-### Fall 2: gleicher Modellname, neue Version (das normale Update, ohne Ausfall)
+### Case 2: same model name, new version (the normal update, without downtime)
 
-Zum Beispiel ein verbessertes oder auf eigenen Daten nachtrainiertes Modell derselben Art.
+For example an improved model of the same kind, or one retrained on your own data.
 
 ```bash
 cd hub
-uv run model-hub publish /pfad/zum/neuen/modellordner --model qwen2.5-0.5b-instruct --version v2
+uv run model-hub publish /path/to/new/model/folder --model qwen2.5-0.5b-instruct --version v2
 uv run model-hub assign --customer acme --model qwen2.5-0.5b-instruct --version v2
 ```
 
-- **Umschalten:** Der Inference Server bemerkt die neue Zuweisung bei seiner nächsten Abfrage (Standard alle 5 Minuten), lädt v2 im Hintergrund und schaltet um, während v1 weiter antwortet. `./demo.sh update` macht genau das.
-- **Rollback:** v1 wieder zuweisen; v1 liegt noch auf dem Volume und wird nur geladen.
-- **Gleiche Art:** Ist die neue Version eine andere Art Modell (Sprachmodell statt Klassifikator), schaltet der Server nicht um, weil die Anwendungen einen anderen Endpunkt aufrufen würden. Das ist Fall 3.
+- **Switching:** The Inference Server notices the new assignment at its next check (every 5 minutes by default), downloads v2 in the background and switches while v1 keeps answering. `./demo.sh update` does exactly that.
+- **Rollback:** assign v1 again; v1 is still on the volume and is only loaded.
+- **Same kind:** If the new version is a different kind of model (language model instead of classifier), the server doesn't switch, because the applications would call a different endpoint. That is case 3.
 
-### Fall 3: ein anderes Modell, z. B. ein größeres Sprachmodell oder ein anderer Klassifikator
+### Case 3: a different model, e.g. a larger language model or a different classifier
 
-**Was das Modell erfüllen muss:**
+**What the model must meet:**
 
-- **Ein Ordner aus `save_pretrained()`** von Hugging Face (`config.json`, Gewichte, Tokenizer).
-- **Gewichte als `safetensors`.** Pickle-Dateien (`.bin`, `.pt`, …) lehnt `model-hub publish` ab, denn sie können beim Laden Code ausführen. Erlaubt sind nur `.safetensors`, `.json`, `.txt`, `.model` und `.md`.
-- **Eine in `transformers` eingebaute Architektur.** Die `config.json` muss eine Architektur nennen, die mit **`…ForCausalLM`** (Sprachmodell, `/v1/model/generative`) oder **`…ForSequenceClassification`** (Klassifikator, `/v1/model/classifier`) endet. Code, der mit einem Modell geliefert wird, führt der Server nie aus; Modelle, die `trust_remote_code` brauchen, gehen deshalb nicht.
-- **Ein Sprachmodell braucht ein Chat-Template und ein Ende-Token** (bei Instruct-Modellen üblich), sonst lädt es nicht.
+- **A folder from `save_pretrained()`** from Hugging Face (`config.json`, weights, tokenizer).
+- **Weights as `safetensors`.** `model-hub publish` rejects pickle files (`.bin`, `.pt`, …), because they can run code when loaded. Only `.safetensors`, `.json`, `.txt`, `.model` and `.md` are allowed.
+- **An architecture built into `transformers`.** The `config.json` must name an architecture ending in **`…ForCausalLM`** (language model, `/v1/model/generative`) or **`…ForSequenceClassification`** (classifier, `/v1/model/classifier`). The server never runs code shipped with a model; models that need `trust_remote_code` therefore don't work.
+- **A language model needs a chat template and an end token** (usual for instruct models), otherwise it doesn't load.
 
-**Schritte:**
+**Steps:**
 
 ```bash
 cd hub
-uv run model-hub publish /pfad/zum/modell --model mein-modell --version v1          # 1. veröffentlichen
-uv run model-hub token add --customer acme --models mein-modell                     # 2. Customer Token, der das Modell abdeckt
-uv run model-hub assign --customer acme --model mein-modell --version v1            # 3. zuweisen
+uv run model-hub publish /path/to/model --model my-model --version v1          # 1. publish
+uv run model-hub token add --customer acme --models my-model                     # 2. Customer Token that covers the model
+uv run model-hub assign --customer acme --model my-model --version v1            # 3. assign
 cd ../inference
-INFERENCE_MODEL_NAME=mein-modell docker compose up -d                               # 4. Server mit dem Modell neu starten
+INFERENCE_MODEL_NAME=my-model docker compose up -d                               # 4. restart the server with the model
 ```
 
-- **Warum ein Neustart:** Anders als in Fall 2 ist das ein bewusster Wechsel. Die Anwendungen rufen danach womöglich einen anderen Endpunkt auf ([ADR 0007](docs/adr/0007-language-model-as-model-version.md)).
-- **Speicher und Geschwindigkeit:** Größere Modelle brauchen mehr Arbeitsspeicher, beim Umschalten auf eine neue Version kurz das Doppelte, und für brauchbare Geschwindigkeit meist eine GPU. Der Inference Server läuft heute nur auf der CPU.
-- **In die Demo aufnehmen:** In `demo.sh` einen Eintrag in der Tabelle `model_info` ergänzen (Hugging-Face-Repository, feste Revision, Größe, Aufgabe, Dateiliste) und einen Befehl zum Umschalten.
+- **Why a restart:** Unlike case 2, this is a deliberate change. The applications may call a different endpoint afterwards ([ADR 0007](docs/adr/0007-language-model-as-model-version.md)).
+- **Memory and speed:** Larger models need more memory, briefly twice as much when switching to a new version, and usually a GPU for usable speed. The Inference Server currently runs on the CPU only.
+- **Adding it to the demo:** In `demo.sh`, add an entry to the `model_info` table (Hugging Face repository, fixed revision, size, task, file list) and a command to switch to it.
 
-## 7. Benutzung: die Schnittstellen
+## 7. Usage: the interfaces
 
-### Inference Server (beim Kunden, Port 8000)
+### Inference Server (at the customer, port 8000)
 
-Alle Aufrufe außer `/health` und `/ready` brauchen den Header `Authorization: Bearer <API Key>`.
+All calls except `/health` and `/ready` need the header `Authorization: Bearer <API Key>`.
 
-| Methode | Pfad | Wofür |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | läuft der Prozess? |
-| GET | `/ready` | ist das Modell geladen? `200` ja, `503` noch nicht; nennt Modell, Version und Aufgabe |
-| GET | `/v1/model` | welche Model Version geladen ist, mit Dateien und Größe |
-| POST | `/v1/model/classifier` | Texte klassifizieren (Klassifikator), siehe Schritt 7 |
-| POST | `/v1/model/generative` | Chat-Antwort schreiben (Sprachmodell), siehe Schritt 9 |
+| GET | `/health` | is the process running? |
+| GET | `/ready` | is the model loaded? `200` yes, `503` not yet; names the model, version and task |
+| GET | `/v1/model` | which Model Version is loaded, with files and size |
+| POST | `/v1/model/classifier` | classify texts (classifier), see step 7 |
+| POST | `/v1/model/generative` | write a chat answer (language model), see step 9 |
 
-Antworten mit Fehlercode: `401` API Key fehlt oder ist falsch · `409` falscher Endpunkt für dieses Modell · `422` Anfrage außerhalb der Grenzen (z. B. zu viele oder zu lange Texte) · `503` Modell noch nicht geladen oder gerade ausgelastet (mit `Retry-After`: so viele Sekunden später erneut versuchen).
+Responses with an error code: `401` API Key missing or wrong · `409` wrong endpoint for this model · `422` request outside the limits (e.g. too many or too long texts) · `503` model not loaded yet or currently busy (with `Retry-After`: try again that many seconds later).
 
-Ausführlich, mit allen Feldern: [inference/README.md](inference/README.md#api) und [inference/docs/openapi.json](inference/docs/openapi.json).
+In detail, with all fields: [inference/README.md](inference/README.md#api) and [inference/docs/openapi.json](inference/docs/openapi.json).
 
-### Model Hub (bei uns, Port 8080)
+### Model Hub (at our side, port 8080)
 
-Alle Aufrufe außer `/health` brauchen den Header `Authorization: Bearer <Customer Token>`. Normalerweise ruft nur der Inference Server diese Schnittstelle auf.
+All calls except `/health` need the header `Authorization: Bearer <Customer Token>`. Normally only the Inference Server calls this interface.
 
-| Methode | Pfad | Wofür |
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/models` | Modelle, die dieser Schlüssel laden darf |
-| GET | `/v1/models/{model}/versions` | veröffentlichte Versionen |
-| GET | `/v1/models/{model}/assigned` | die Version, die dieser Kunde nutzen soll |
-| GET | `/v1/models/{model}/{version}/manifest` | Dateien mit Größe und sha256 |
-| GET | `/v1/models/{model}/{version}/files/{pfad}` | eine Datei; abgebrochene Downloads lassen sich fortsetzen |
+| GET | `/v1/models` | models this key may download |
+| GET | `/v1/models/{model}/versions` | published versions |
+| GET | `/v1/models/{model}/assigned` | the version this customer should use |
+| GET | `/v1/models/{model}/{version}/manifest` | files with size and sha256 |
+| GET | `/v1/models/{model}/{version}/files/{path}` | one file; interrupted downloads can be resumed |
 
-Ausführlich: [hub/README.md](hub/README.md#api).
+In detail: [hub/README.md](hub/README.md#api).
 
-### Befehle für uns (`model-hub`, im Ordner `hub/`)
+### Commands for us (`model-hub`, in the `hub/` folder)
 
-| Befehl | Was er tut |
+| Command | What it does |
 |---|---|
-| `uv run model-hub publish <ordner> --model M --version V` | einen Modellordner als neue Model Version veröffentlichen |
-| `uv run model-hub token add --customer C --models M` | Customer Token anlegen (wird einmal angezeigt) |
-| `uv run model-hub token list` | Schlüssel auflisten, ohne Geheimnis |
-| `uv run model-hub token revoke <id>` | einen Schlüssel sofort sperren |
-| `uv run model-hub assign --customer C --model M --version V` | Version zuweisen (Update oder Rollback) |
-| `uv run model-hub unassign --customer C --model M` | Zuweisung entfernen |
-| `uv run model-hub assignments list` | alle Zuweisungen anzeigen |
+| `uv run model-hub publish <folder> --model M --version V` | publish a model folder as a new Model Version |
+| `uv run model-hub token add --customer C --models M` | create a Customer Token (shown once) |
+| `uv run model-hub token list` | list keys, without the secret |
+| `uv run model-hub token revoke <id>` | revoke a key immediately |
+| `uv run model-hub assign --customer C --model M --version V` | assign a version (update or rollback) |
+| `uv run model-hub unassign --customer C --model M` | remove an assignment |
+| `uv run model-hub assignments list` | show all assignments |
 
-Die Befehle lesen `MODEL_HUB_STORAGE_DIR`, `MODEL_HUB_TOKENS_FILE` und `MODEL_HUB_ASSIGNMENTS_FILE` (siehe Schritt 3).
+The commands read `MODEL_HUB_STORAGE_DIR`, `MODEL_HUB_TOKENS_FILE` and `MODEL_HUB_ASSIGNMENTS_FILE` (see step 3).
 
-## 8. Häufige Probleme
+## 8. Common problems
 
-| Was du siehst | Ursache | Lösung |
+| What you see | Cause | Fix |
 |---|---|---|
-| Inference Server beendet sich mit Exit-Code 5: „assign one … or set INFERENCE_MODEL_VERSION“ | dem Kunden ist keine Version zugewiesen | `model-hub assign …` (Schritt 5); Docker startet den Container von selbst neu |
-| Exit-Code 5 mit `401` vom Model Hub | Customer Token falsch oder gesperrt | neuen Schlüssel anlegen und in `inference/secrets/hub_token` schreiben |
-| Model Hub startet nicht: kann die Token-Datei nicht lesen | der Container läuft nicht als Besitzer von `hub/data` | `export HUB_UID=$(id -u) HUB_GID=$(id -g)` vor `docker compose up` |
-| Inference Server startet nicht: `INFERENCE_API_KEY` fehlt | API Key nicht gesetzt oder zu kurz | mindestens 32 Zeichen, siehe Schritt 6 |
-| Container ist *unhealthy*, während er noch lädt | die Startzeit reicht nicht für den Download | `INFERENCE_START_PERIOD` erhöhen (Abschnitt 5) |
-| `port is already allocated` (Schritte von Hand) | Port 8080 oder 8000 belegt | z. B. `HUB_PORT=8081 INFERENCE_PORT=8001` setzen; `./demo.sh up` sucht sich selbst einen freien Port |
-| `./demo.sh`: `Port … is taken` | ein fest gesetzter `HUB_PORT` oder `INFERENCE_PORT` ist belegt | einen anderen Port setzen oder die Variable weglassen |
-| `curl` liefert `401` | API Key fehlt oder falsch | Header `Authorization: Bearer $INFERENCE_API_KEY` |
-| `curl` liefert `409` | Endpunkt passt nicht zum Modell | Klassifikator: `/v1/model/classifier`; Sprachmodell: `/v1/model/generative` |
-| `curl` liefert `503` | Modell lädt noch oder ist ausgelastet | `/ready` abwarten bzw. nach `Retry-After` Sekunden erneut versuchen |
-| Update kommt nicht an | der Server fragt nur alle `INFERENCE_UPDATE_INTERVAL_SECONDS` | warten (Standard 5 Minuten) und `docker compose logs inference` ansehen |
+| Inference Server exits with exit code 5: "assign one … or set INFERENCE_MODEL_VERSION" | no version is assigned to the customer | `model-hub assign …` (step 5); Docker restarts the container by itself |
+| Exit code 5 with `401` from the Model Hub | Customer Token wrong or revoked | create a new key and write it to `inference/secrets/hub_token` |
+| Model Hub doesn't start: can't read the token file | the container doesn't run as the owner of `hub/data` | `export HUB_UID=$(id -u) HUB_GID=$(id -g)` before `docker compose up` |
+| Inference Server doesn't start: `INFERENCE_API_KEY` missing | API Key not set or too short | at least 32 characters, see step 6 |
+| Container is *unhealthy* while it is still downloading | the start period isn't long enough for the download | increase `INFERENCE_START_PERIOD` (section 5) |
+| `port is already allocated` (manual steps) | port 8080 or 8000 taken | e.g. set `HUB_PORT=8081 INFERENCE_PORT=8001`; `./demo.sh up` finds a free port by itself |
+| `./demo.sh`: `Port … is taken` | a fixed `HUB_PORT` or `INFERENCE_PORT` is taken | set a different port or leave out the variable |
+| `curl` returns `401` | API Key missing or wrong | header `Authorization: Bearer $INFERENCE_API_KEY` |
+| `curl` returns `409` | endpoint doesn't match the model | classifier: `/v1/model/classifier`; language model: `/v1/model/generative` |
+| `curl` returns `503` | model is still loading or busy | wait for `/ready`, or try again after `Retry-After` seconds |
+| Update doesn't arrive | the server asks only every `INFERENCE_UPDATE_INTERVAL_SECONDS` | wait (default 5 minutes) and look at `docker compose logs inference` |
 
-Die Exit-Codes bedeuten: `1` falsche Einstellungen · `3` Modell konnte nicht geladen werden · `4` Download fehlgeschlagen, ein neuer Versuch lohnt sich · `5` Download fehlgeschlagen, ein Mensch muss etwas ändern. Mehr dazu: [inference/README.md](inference/README.md#docker-task-3).
+The exit codes mean: `1` wrong settings · `3` model couldn't be loaded · `4` download failed, a retry is worthwhile · `5` download failed, a human has to change something. More on this: [inference/README.md](inference/README.md#docker).
 
-## 9. Entwicklung und Tests
+## 9. Development and tests
 
-Beide Dienste sind eigene uv-Projekte. In jedem geänderten Projekt vor einem Commit:
+Both services are separate uv projects. In every changed project, before a commit:
 
 ```bash
-cd hub        # bzw. cd inference
+cd hub        # or cd inference
 uv run ruff check . && uv run ruff format --check . && uv run pytest
 ```
 
-`pytest` schlägt unter 100 % Zeilen- und Zweigabdeckung fehl. Die Tests laufen ohne Netzwerk; der Model Hub wird darin nachgebildet.
+`pytest` fails below 100 % line and branch coverage. The tests run without network access; the Model Hub is mocked in them.
 
-End-to-End-Prüfungen mit dem echten Modell in Docker (sie arbeiten in einem Wegwerf-Ordner und lassen `hub/data` unberührt):
+End-to-end checks with the real model in Docker (they work in a throwaway folder and leave `hub/data` untouched):
 
 ```bash
-hub/scripts/e2e_task1.sh /tmp/bart-large-mnli                 # Model Hub (Stufe 1)
-inference/scripts/e2e_task3.sh /tmp/bart-large-mnli           # Download beim Start (Stufe 3)
-inference/scripts/e2e_task35.sh /tmp/bart-large-mnli          # Updates ohne Ausfall (Stufe 3.5)
-inference/scripts/e2e_generate.sh /tmp/qwen2.5-0.5b-instruct  # Sprachmodell (Stufe 3.5)
+hub/scripts/e2e_hub.sh /tmp/bart-large-mnli                   # Model Hub
+inference/scripts/e2e_download.sh /tmp/bart-large-mnli        # download at startup
+inference/scripts/e2e_updates.sh /tmp/bart-large-mnli         # updates without downtime
+inference/scripts/e2e_generate.sh /tmp/qwen2.5-0.5b-instruct  # language model
 ```
 
-Releases, Versionen und Regeln für Pull Requests stehen in [CLAUDE.md](CLAUDE.md) und [ADR 0008](docs/adr/0008-release-level-from-pr-labels.md).
+Releases, versions and rules for pull requests are in [CLAUDE.md](CLAUDE.md) and [ADR 0008](docs/adr/0008-release-level-from-pr-labels.md).
 
-## 10. Projektstruktur und Dokumentation
+## 10. Project structure and documentation
 
 ```
 .
-├── README.md            diese Anleitung
-├── demo.sh              startet alles mit einem Befehl (Abschnitt 3)
-├── scripts/demo_chat.py Chat-Client für ./demo.sh chat
-├── GLOSSARY.md          die Fachbegriffe
-├── hub/                 Model Hub (Stufe 1): Code, Tests, Dockerfile, compose.yaml
-├── inference/           Inference Server (Stufen 2, 3, 3.5): Code, Tests, Dockerfile, compose.yaml
+├── README.md            this guide
+├── demo.sh              starts everything with one command (section 3)
+├── scripts/demo_chat.py chat client for ./demo.sh chat
+├── GLOSSARY.md          the domain terms
+├── hub/                 Model Hub: code, tests, Dockerfile, compose.yaml
+├── inference/           Inference Server: code, tests, Dockerfile, compose.yaml
 ├── docs/
-│   ├── task1-model-hub.md … task35-zero-downtime-updates.md   je Stufe: was, warum, Nachweis
-│   ├── task4-presentation.md / -en.md                          Stufe 4 (Deutsch / Englisch)
-│   ├── model-hosting-options.md                                Vergleich der Hosting-Varianten
-│   └── adr/                                                    Architektur-Entscheidungen
-└── slides/              Folien zur Präsentation (Marp, Anleitung in slides/README.md)
+│   ├── overview.md                               the full write-up: problem, options, trade-offs
+│   ├── model-hub.md … zero-downtime-updates.md   per component: what, why, proof
+│   ├── model-hosting-options.md                  comparison of the hosting options
+│   └── adr/                                      architecture decisions
+└── slides/              presentation slides (Marp, instructions in slides/README.md)
 ```
 
-| Dokument | Inhalt |
+| Document | Content |
 |---|---|
-| [docs/task1-model-hub.md](docs/task1-model-hub.md) | Stufe 1: Model Hub |
-| [docs/task2-inference-server.md](docs/task2-inference-server.md) | Stufe 2: Inference Server |
-| [docs/task3-docker.md](docs/task3-docker.md) | Stufe 3: Docker ohne Modell im Image |
-| [docs/task35-zero-downtime-updates.md](docs/task35-zero-downtime-updates.md) | Stufe 3.5: Updates ohne Ausfall, Sprachmodell |
-| [docs/task4-presentation.md](docs/task4-presentation.md) | Stufe 4: Zusammenfassung, Varianten, Trade-offs, mehrere Container |
-| [hub/README.md](hub/README.md), [inference/README.md](inference/README.md) | alle Einstellungen und Details der beiden Dienste (Englisch) |
+| [docs/model-hub.md](docs/model-hub.md) | Model Hub |
+| [docs/inference-server.md](docs/inference-server.md) | Inference Server |
+| [docs/docker-model-download.md](docs/docker-model-download.md) | Docker image without the model, download on first start |
+| [docs/zero-downtime-updates.md](docs/zero-downtime-updates.md) | updates without downtime, language model |
+| [docs/overview.md](docs/overview.md) | full write-up: summary, options, trade-offs, several containers |
+| [hub/README.md](hub/README.md), [inference/README.md](inference/README.md) | all settings and details of both services |

@@ -1,6 +1,6 @@
-# Stage 1: Private Model Hub
+# Model Hub
 
-**Goal:** host our models privately on our own (sub)domain, protected by tokens, so on-prem servers can download them instead of getting them inside the Docker image.
+**Purpose:** host our models privately on our own (sub)domain, protected by tokens, so on-prem servers can download them instead of getting them inside the Docker image.
 
 **Result:** a small service, the **Model Hub** (`hub/`). It stores each model version once, checks a password-like token per customer, and streams files from **one domain only**. Tested end to end with `facebook/bart-large-mnli` (1.6 GB).
 
@@ -56,7 +56,7 @@ The interactive pages are **off by default** in the Docker image, so the custome
 
 ## Proof that it works
 
-`hub/scripts/e2e_task1.sh` runs the whole flow in Docker from an empty data folder. It checks every result and fails if anything is off. Latest run: **37 checks, 37 passed**.
+`hub/scripts/e2e_hub.sh` runs the whole flow in Docker from an empty data folder. It checks every result and fails if anything is off. Latest run: **37 checks, 37 passed**.
 
 ```text
 Publish v1 (6 files, 1.6 GB)            PASS   again → refused, with a .bin file → refused
@@ -74,7 +74,6 @@ Range past the end / redirects          PASS   416 / none
 Token revoked, hub still running        PASS   200 before → 401 after
 Audit log                               PASS   missing, wrong and forbidden tokens, and every download
 
-TASK 1 END-TO-END: ALL CHECKS PASSED
 ```
 
 A revoked token stops working within a second. Docker Desktop on macOS passes file changes to the container with a short delay (we measured up to 0.4 s); inside the hub the change applies on the next request.
@@ -93,4 +92,4 @@ Also: 150 automated tests with 100% coverage, run on every PR together with a de
 - **Bandwidth:** every download passes through the hub. For many customers, put Azure Front Door in front of it on the same domain.
 - **Tokens:** the JSON file suits a few customers. Next step: SQLite (transactions instead of the lock file, read-only for the hub); PostgreSQL once several hub instances run.
 - **Rate limits:** none yet. A limit per Customer Token and one for failed logins per client IP (`429` with `Retry-After`, never blocking a valid token) would keep one customer from using up the hub and slow down token guessing.
-- **Next tasks:** the on-prem app downloads the model on startup (Stage 3) and updates without downtime (bonus), using this hub.
+- **Built on top of it:** the Inference Server downloads its Model Version from this hub on first start ([docker-model-download.md](docker-model-download.md)) and updates without downtime ([zero-downtime-updates.md](zero-downtime-updates.md)).

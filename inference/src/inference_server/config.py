@@ -10,10 +10,10 @@ directory.
 
 Model folder: INFERENCE_MODEL_DIR names it directly. Without it, and with
 INFERENCE_MODEL_NAME and INFERENCE_MODEL_VERSION set, it is
-INFERENCE_MODELS_DIR/<name>/<version>, the layout the download step (Stage 3) fills.
+INFERENCE_MODELS_DIR/<name>/<version>, the layout the download step fills.
 With INFERENCE_HUB_URL and INFERENCE_MODEL_NAME set but neither INFERENCE_MODEL_DIR nor
 INFERENCE_MODEL_VERSION, the server follows the Assigned Version the Model Hub names
-for this customer, and updates to it without downtime (updater.py, Stage 3.5).
+for this customer, and updates to it without downtime (updater.py).
 """
 
 import os
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # Parent folder of all downloaded Model Versions: <models_dir>/<name>/<version>.
     models_dir: Path = Path("./models")
 
-    # Which Model Version to serve, and to download if it's missing (Stage 3). Without a
+    # Which Model Version to serve, and to download if it's missing. Without a
     # version, the server follows the customer's Assigned Version on the Model Hub.
     model_name: str | None = None
     model_version: str | None = None

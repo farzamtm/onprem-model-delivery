@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end check of Stage 3.5: an Inference Server that follows its customer's Assigned
-# Version switches to a new Model Version without downtime, while requests keep coming.
+# End-to-end check of zero-downtime updates: an Inference Server that follows its customer's
+# Assigned Version switches to a new Model Version without downtime, while requests keep coming.
 #
-#   inference/scripts/e2e_task35.sh <model-folder>
+#   inference/scripts/e2e_updates.sh <model-folder>
 #
 # <model-folder> is a save_pretrained() folder of facebook/bart-large-mnli (see
 # hub/README.md), or a published Model Version folder such as
@@ -14,7 +14,7 @@
 # the script exits 1 if any check fails.
 set -euo pipefail
 
-MODEL_SRC=$(cd "${1:?usage: e2e_task35.sh <model-folder>}" && pwd)
+MODEL_SRC=$(cd "${1:?usage: e2e_updates.sh <model-folder>}" && pwd)
 INF_DIR=$(cd "$(dirname "$0")/.." && pwd)
 HUB_DIR=$(cd "$INF_DIR/../hub" && pwd)
 WORK=$(mktemp -d -t inference-e2e35)

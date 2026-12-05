@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end check of the language model (Stage 3.5): an Inference Server whose Model
+# End-to-end check of the language model: an Inference Server whose Model
 # Version is a causal language model downloads it from the Model Hub, answers
 # /v1/model/generative, refuses /v1/model/classifier, and switches to a new Model Version without
 # downtime while generate requests keep coming.

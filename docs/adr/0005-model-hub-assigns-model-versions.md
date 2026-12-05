@@ -4,7 +4,7 @@ status: accepted
 
 # The Model Hub assigns a Model Version per customer; Inference Servers poll for it
 
-To roll a customer forward or back, we set their **Assigned Version** on the Model Hub (`model-hub assign --customer C --model M --version V`). Their Inference Servers ask `GET /v1/models/{model}/assigned` every few minutes with their Customer Token, download the new Model Version in the background and switch to it without downtime (the switch itself comes with the Inference Server's updater, Stage 3.5). Rolling back is assigning the old version again. A customer can opt out by pinning `INFERENCE_MODEL_VERSION` on their server.
+To roll a customer forward or back, we set their **Assigned Version** on the Model Hub (`model-hub assign --customer C --model M --version V`). Their Inference Servers ask `GET /v1/models/{model}/assigned` every few minutes with their Customer Token, download the new Model Version in the background and switch to it without downtime (the switch itself comes with the Inference Server's updater, ADR 0006). Rolling back is assigning the old version again. A customer can opt out by pinning `INFERENCE_MODEL_VERSION` on their server.
 
 Assignments are stored per customer and model in `assignments.json` next to the tokens, written by the CLI on our side and re-read by the running hub when they change.
 
@@ -17,7 +17,7 @@ Assignments are stored per customer and model in `assignments.json` next to the 
 
 ## Considered options
 
-- **Change the version on the customer's server and restart:** what Stage 3 does. It has downtime, and needs someone with access to their server for every update.
+- **Change the version on the customer's server and restart:** what a pinned version does. It has downtime, and needs someone with access to their server for every update.
 - **An admin endpoint on the Inference Server** to trigger an update: a third secret (the API Key is shared by all of the customer's apps and mustn't switch models), a write surface on the customer's network, and the choice is lost on restart unless saved separately.
 - **Push from the hub to the servers:** impossible through the customer's firewall.
 - **A database for assignments:** more than a handful of customers don't need yet. The JSON file follows the tokens file (atomic writes, one writer at a time via a lock file, lenient reading while serving) and can move with it later.

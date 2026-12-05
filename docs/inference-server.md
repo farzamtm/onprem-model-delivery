@@ -1,8 +1,8 @@
-# Stage 2: Inference Server
+# Inference Server
 
-**Goal:** a small Python web server that receives text, classifies it with the model and returns the result.
+**Purpose:** a small Python web server on the customer's server that receives text, classifies it with the model and returns the result.
 
-**Result:** the **Inference Server** (`inference/`), a FastAPI service that runs on the customer's server. It loads one Model Version from a local folder (the same folder layout the Model Hub serves) and classifies text with `facebook/bart-large-mnli`. Tested with the real 1.6 GB Model Version from Stage 1.
+**Result:** the **Inference Server** (`inference/`), a FastAPI service that runs on the customer's server. It loads one Model Version from a local folder (the same folder layout the Model Hub serves) and classifies text with `facebook/bart-large-mnli`. Tested with the real 1.6 GB Model Version published on the Model Hub.
 
 ## How it works
 
@@ -15,7 +15,7 @@ customer's apps ──POST /v1/model/classifier + API Key──► Inference Ser
                                                    ▼
                                          model folder: manifest.json + safetensors files
                                                    ▲
-                    Stage 3: downloaded here from the Model Hub on first start
+      in Docker: downloaded here from the Model Hub on first start
 ```
 
 Example:
@@ -36,17 +36,17 @@ The caller chooses the labels (zero-shot classification), so one model fits any 
 | Decision | Why |
 |---|---|
 | **Its own project** (`inference/`) next to the hub | It runs on the customer's server, the hub runs on ours. Different dependencies (torch, transformers) and releases. |
-| **Zero-shot with `bart-large-mnli`** | Already published on the hub (Stage 1), the right size for the scenario, and any labels work. Decision: [ADR 0002](adr/0002-zero-shot-classification-api.md). |
-| **Serving never goes online** | The customer's firewall blocks `huggingface.co`. Hugging Face libraries are switched offline (`HF_HUB_OFFLINE=1`) and the model loads with `local_files_only=True`. Every test runs with network connections blocked. Since Stage 3 the download step may reach the Model Hub, and nothing else ([ADR 0004](adr/0004-download-in-container-only-from-model-hub.md)). |
+| **Zero-shot with `bart-large-mnli`** | Already published on the Model Hub, the right size for the scenario, and any labels work. Decision: [ADR 0002](adr/0002-zero-shot-classification-api.md). |
+| **Serving never goes online** | The customer's firewall blocks `huggingface.co`. Hugging Face libraries are switched offline (`HF_HUB_OFFLINE=1`) and the model loads with `local_files_only=True`. Every test runs with network connections blocked. Only the download step may reach the Model Hub, and nothing else ([ADR 0004](adr/0004-download-in-container-only-from-model-hub.md)). |
 | **No code from models** | Weights load only from safetensors (`use_safetensors=True`), and code shipped with a model never runs (`trust_remote_code=False`). |
 | **Model folder checked at startup** | `manifest.json` must be valid (same name, path and file-type rules as the Model Hub) and every listed file present with the right size; otherwise the server refuses to start with a clear message. A half-downloaded model, or one listing pickle files, can't be served. |
-| **sha256 checked at download, not at every start** | Hashing 1.6 GB on every restart costs seconds; Stage 3 checks each file once when it is downloaded. Decision: [ADR 0003](adr/0003-size-check-at-startup-checksums-at-download.md). |
-| **Model loads in the background** | `/health` answers at once; `/ready` says 503 until the model is loaded. Docker (Stage 3) and updates without downtime (bonus) need this split. If loading fails, the server exits (code 3) so Docker restarts or reports it. |
+| **sha256 checked at download, not at every start** | Hashing 1.6 GB on every restart costs seconds; the download step checks each file once when it is downloaded. Decision: [ADR 0003](adr/0003-size-check-at-startup-checksums-at-download.md). |
+| **Model loads in the background** | `/health` answers at once; `/ready` says 503 until the model is loaded. The Docker image (download on first start) and updates without downtime need this split. If loading fails, the server exits (code 3) so Docker restarts or reports it. |
 | **API Key required, from `.env` or the environment** | The server won't start without one (at least 32 characters). It is compared in constant time and never logged. `.env` stays out of git; `.env.example` shows the settings; `--env-file` reads another file, and a relative `INFERENCE_MODEL_DIR` in it counts from that file's folder. Each service has its own `.env`, because the hub and the Inference Server run on different machines. |
 | **`/ready` is open** | Docker and monitoring need it without a key. It names the loaded Model Version, which is not secret; everything else needs the API Key. |
 | **Texts are never logged** | They are the customer's data. Logs hold counts and timings only. |
 | **Request limits** | Max texts, characters and labels per request (`INFERENCE_MAX_*`), so one request can't use up memory or CPU. Beyond them: 422. |
-| **CPU-only torch** | The GPU build is several GB larger; the Stage 3 image stays small. |
+| **CPU-only torch** | The GPU build is several GB larger; the Docker image stays smaller. |
 | **One request at a time per model** | torch already uses all CPU cores for one request, and the pipeline isn't documented as thread-safe. A request waits while the model is busy, at most `INFERENCE_BUSY_TIMEOUT_SECONDS` (30), then gets 503 with `Retry-After` (half the wait limit). Requests aren't served in arrival order, so under load some get 503 and retry. A waiting request holds a worker thread for at most the wait limit; status checks and authentication don't need one. |
 
 ## How to run it
@@ -68,11 +68,11 @@ uv run inference-server serve --port 8000
 
 ## Proof that it works
 
-Run on a MacBook (CPU only) against the real `bart-large-mnli` Model Version published in Stage 1 (`hub/data/models/bart-large-mnli/v1`), with the API Key in `inference/.env`.
+Run on a MacBook (CPU only) against the real `bart-large-mnli` Model Version published on the Model Hub (`hub/data/models/bart-large-mnli/v1`), with the API Key in `inference/.env`.
 
 ```text
 Start without API Key                 refused, exit 1: "INFERENCE_API_KEY: Field required
-                                      (settings file /…/constrained-mlops/.env: not found)"
+                                      (settings file /…/onprem-model-delivery/.env: not found)"
 Relative INFERENCE_MODEL_DIR in .env   ../hub/data/models/bart-large-mnli/v1 works when started from
                                       inference/, the repo root (--env-file inference/.env) or /tmp
 Start with a folder without Manifest  refused, exit 1: "not a Model Version folder"
@@ -99,9 +99,9 @@ Also: 86 automated tests with 100% line and branch coverage on Python 3.12 and 3
 
 ## Limits and next steps
 
-- **Docker (Stage 3):** done, see [task3-docker.md](task3-docker.md).
-- **Updates without downtime (bonus):** load the new Model Version in the background next to the old one, then switch. The loading/ready split prepares this.
-- **Throughput:** one request at a time per container. For more, run several containers and share the CPU between them (Stage 4).
+- **Docker:** done, the image holds no model and downloads it on first start; see [docker-model-download.md](docker-model-download.md).
+- **Updates without downtime:** done, the new Model Version loads in the background next to the old one, then the server switches; see [zero-downtime-updates.md](zero-downtime-updates.md). The loading/ready split prepared this.
+- **Throughput:** one request at a time per container. For more, run several containers and share the CPU between them ([overview.md](overview.md#several-containers-on-one-on-prem-server)).
 - **Fixed-label models** would be faster per text; see ADR 0002.
 - **One API Key for all applications** of a customer: a leak exposes all of them. Next step: one named, hashed, individually revocable API Key per application.
 - **Rate limits:** none yet; a limit per API Key with `429` and `Retry-After` would stop one application from using up the model for the others.

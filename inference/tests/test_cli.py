@@ -98,7 +98,7 @@ def test_serve_from_another_directory_with_relative_model_dir_in_env_file(
     assert len(served) == 1
 
 
-# --- Downloading the model (Stage 3) -----------------------------------------------------
+# --- Downloading the model on first start -------------------------------------------------
 
 
 @pytest.fixture

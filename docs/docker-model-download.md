@@ -1,6 +1,6 @@
-# Stage 3: Docker image without the model, downloaded on start
+# Docker image without the model, downloaded on first start
 
-**Goal:** dockerize the web server so the model is not shipped inside the container but downloaded from our (sub)domain. On start, the container checks whether the model is already there; if not, it downloads it from the Model Hub.
+**Purpose:** the Inference Server runs in Docker, but the model is not shipped inside the image; it comes from our (sub)domain. On start, the container checks whether the model is already there; if not, it downloads it from the Model Hub.
 
 **Result:** the Inference Server image (`inference/Dockerfile`) holds code and libraries only. On start, `inference-server serve --fetch` looks for the configured Model Version on the `models` volume. If it's missing, the server downloads it from the Model Hub, checks every sha256, puts it in place and serves. A restart with the model already on the volume contacts nobody and is ready in 5–7 seconds.
 
@@ -31,7 +31,7 @@ inference/
 ├── Dockerfile                       image without model, non-root, CMD serve --fetch
 ├── compose.yaml                     volume, Customer Token as Docker secret, local-hub profile
 ├── .dockerignore
-├── scripts/e2e_task3.sh             the end-to-end proof below
+├── scripts/e2e_download.sh          the end-to-end proof below
 ├── src/inference_server/
 │   ├── download.py                  new: the download step
 │   ├── cli.py                       new: `fetch` command, `serve --fetch`
@@ -56,9 +56,9 @@ For local runs only, `compose.yaml` in the repo root adds a one-shot `setup` ser
 | **Resume with HTTP Range, retry with backoff** | 1.6 to 12 GB over a customer's link will be interrupted sometimes. 5 attempts per request (1, 2, 4, 8 s), then exit 4; the restart continues from the bytes already on disk. |
 | **Two exit codes: 4 retry, 5 needs a person** | Docker's restart policy can't tell exit codes apart, so both restart (Docker waits up to a minute between restarts). For a wrong token or an unknown Model Version that costs one small request per restart, and the container recovers by itself once the cause is fixed. The code tells monitoring whether to wait or to call someone. |
 | **sha256 mismatch: one retry, then a marker** | Over TLS a mismatch is almost never a transmission error. A second mismatch means the Model Hub's file is wrong, so the server writes `.<version>.sha256-failed` and later starts stop without downloading, instead of re-downloading up to 12 GB on every restart. |
-| **Volume folder per Model Version** (`/models/<name>/<version>`) | Model Versions never change, so the folder is a safe cache key. It also prepares Stage 3.5: a new version downloads next to the running one. |
+| **Volume folder per Model Version** (`/models/<name>/<version>`) | Model Versions never change, so the folder is a safe cache key. It also makes updates without downtime possible: a new version downloads next to the running one. |
 | **`docker stop` ends a download at once** | compose runs a tiny init as PID 1 (`init: true`), and the server handles SIGTERM itself. Without that, PID 1 ignores SIGTERM and Docker kills it after 10 s. The partial files stay, and the next start resumes. |
-| **Lock file** | Several containers sharing one volume (Stage 4 question) don't download the same model twice; the second waits, then uses the result. |
+| **Lock file** | Several containers sharing one volume ([overview.md](overview.md#several-containers-on-one-on-prem-server)) don't download the same model twice; the second waits, then uses the result. |
 | **Disk space checked before downloading** | Fails at once with "need X GB, Y GB free" instead of after hours. |
 | **Existing broken model folder is reported, not deleted** | It wasn't made by the download step (those appear only complete), so it may be someone's manual copy. |
 | **Customer Token as a Docker secret** (`INFERENCE_HUB_TOKEN_FILE`) | Not visible in `docker inspect` or the environment; never logged. |
@@ -75,13 +75,13 @@ export INFERENCE_API_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsa
 INFERENCE_HUB_URL=https://models.example.com docker compose up -d
 ```
 
-Settings and the local setup against `../hub`: [inference/README.md](../inference/README.md#docker-task-3).
+Settings and the local setup against `../hub`: [inference/README.md](../inference/README.md#docker).
 
 ## Proof that it works
 
 ### End to end, with the real 1.6 GB Model Version
 
-`inference/scripts/e2e_task3.sh hub/data/models/bart-large-mnli/v1` on a MacBook (Docker 29.9.3). It publishes the model into a throwaway Model Hub, builds both images, and runs the Inference Server with an empty volume:
+`inference/scripts/e2e_download.sh hub/data/models/bart-large-mnli/v1` on a MacBook (Docker 29.9.3). It publishes the model into a throwaway Model Hub, builds both images, and runs the Inference Server with an empty volume:
 
 ```text
 == 1. The image holds no model
@@ -157,9 +157,9 @@ The download tests run against a mocked Model Hub (network stays blocked in test
 
 ## Limits and next steps
 
-- **Updates need a restart** with a new `INFERENCE_MODEL_VERSION`. The old model is down from the restart until the new one is ready (download plus load). Stage 3.5 removes this gap for servers that follow the Assigned Version ([task35-zero-downtime-updates.md](task35-zero-downtime-updates.md)); with a pinned version it remains.
-- **Old Model Versions stay on the volume** until removed by hand when the version is pinned. Servers following the Assigned Version keep only the current and the previous one (Stage 3.5).
-- **Image size:** 1.64 GB, almost all CPU torch and transformers. It changes only with software updates, not model updates. A slimmer runtime (e.g. ONNX) is a Stage 4 trade-off.
+- **Updates need a restart** with a new `INFERENCE_MODEL_VERSION`. The old model is down from the restart until the new one is ready (download plus load). Updates without downtime remove this gap for servers that follow the Assigned Version ([zero-downtime-updates.md](zero-downtime-updates.md)); with a pinned version it remains.
+- **Old Model Versions stay on the volume** until removed by hand when the version is pinned. Servers following the Assigned Version keep only the current and the previous one ([zero-downtime-updates.md](zero-downtime-updates.md)).
+- **Image size:** 1.64 GB, almost all CPU torch and transformers. It changes only with software updates, not model updates. A slimmer runtime (e.g. ONNX) is a possible next step ([overview.md](overview.md#limits-and-next-steps)).
 - **Start period:** the healthcheck ignores failures for 30 minutes by default, to cover the first download. Set `INFERENCE_START_PERIOD` in compose to *model size ÷ link speed, plus a margin* (12 GB at 50 Mbit/s ≈ 32 min → `45m`). Otherwise a slow first download shows as *unhealthy*, and an orchestrator would restart it in the middle of the download.
 - **`fetch` needs the API Key** although it doesn't use it, because both commands share the settings. Harmless (the container needs the key anyway), but could be split later.
 - **Base images are pinned by tag** (`python:3.12-slim`, `uv:0.11`), as in the hub's image. Pinning by digest is stricter but needs a bot to keep the security updates flowing.

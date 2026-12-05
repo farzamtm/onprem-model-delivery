@@ -10,7 +10,7 @@
 
 Settings come from INFERENCE_* environment variables or a .env file (see .env.example).
 Without INFERENCE_MODEL_VERSION (and INFERENCE_MODEL_DIR), the server follows the
-customer's Assigned Version on the Model Hub and updates without downtime (Stage 3.5).
+customer's Assigned Version on the Model Hub and updates without downtime (updater.py).
 """
 
 import argparse

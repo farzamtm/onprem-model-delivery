@@ -116,7 +116,7 @@ def test_unreadable_pointer_is_ignored(
 def test_upgrade_from_a_pinned_setup_serves_the_version_on_the_volume(
     settings: Settings, hub: FakeHub, root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A Stage 3 volume (no pointer file) starts offline, even with nothing assigned yet."""
+    """A pinned setup's volume (no pointer file) starts offline, even with nothing assigned yet."""
     for version, created in (("v1", "2026-11-01T00:00:00Z"), ("v2", "2026-11-15T00:00:00Z")):
         folder = root / version
         folder.mkdir(parents=True)

@@ -1,15 +1,15 @@
-# Folien (Stufe 4)
+# Slides
 
-`presentation.md` ist ein [Marp](https://marp.app/)-Foliensatz. Der ausführliche Text dazu steht in [`docs/task4-presentation.md`](../docs/task4-presentation.md).
+`presentation.md` is a [Marp](https://marp.app/) slide deck. The full write-up behind it is in [`docs/overview.md`](../docs/overview.md).
 
 ```bash
-# HTML (öffnet in jedem Browser, Sprechernotizen mit "P")
+# HTML (opens in any browser, speaker notes with "P")
 npx @marp-team/marp-cli@latest slides/presentation.md -o slides/presentation.html
 
-# PDF (braucht einen lokal installierten Chrome, Chromium oder Edge)
+# PDF (needs a locally installed Chrome, Chromium or Edge)
 npx @marp-team/marp-cli@latest slides/presentation.md --pdf -o slides/presentation.pdf
 ```
 
-Oder in VS Code mit der Erweiterung *Marp for VS Code* als Vorschau öffnen.
+Or open it as a preview in VS Code with the *Marp for VS Code* extension.
 
-Die erzeugten Dateien (`*.html`, `*.pdf`) werden nicht eingecheckt.
+The generated files (`*.html`, `*.pdf`) are not committed.

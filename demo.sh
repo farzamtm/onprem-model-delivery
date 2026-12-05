@@ -110,7 +110,7 @@ HUB_PORT_NOTE="" INFERENCE_PORT_NOTE="" # set by choose_ports when a port isn't 
 export HUB_PORT INFERENCE_PORT
 INFERENCE_URL=http://127.0.0.1:$INFERENCE_PORT
 
-export COMPOSE_PROJECT_NAME=constrained-mlops-demo COMPOSE_PROFILES=local-hub
+export COMPOSE_PROJECT_NAME=onprem-model-delivery-demo COMPOSE_PROFILES=local-hub
 export HUB_DATA_DIR=$DEMO/data INFERENCE_HUB_TOKEN_FILE=$DEMO/hub_token
 export MODEL_HUB_STORAGE_DIR=$DEMO/data/models
 export MODEL_HUB_TOKENS_FILE=$DEMO/data/tokens/tokens.json
