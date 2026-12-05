@@ -1,7 +1,7 @@
 # Model Hub image. Contains only code and libraries; models, tokens and Assigned
 # Versions live on volumes mounted at /data, so the image stays small and holds no secrets.
 
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -11,7 +11,7 @@ COPY README.md ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 # Apply Debian security fixes that are newer than the base image.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
