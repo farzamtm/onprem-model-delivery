@@ -1,0 +1,29 @@
+name: PR title
+
+# PRs are squash-merged, so the PR title becomes the commit message and the
+# changelog line of a release. It follows Conventional Commits so history and
+# changelogs read alike; the version bump comes from the PR's label (ADR 0008).
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-title:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|ci|build|chore|style|revert)(\([a-z0-9-]+\))?!?: .+'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "OK: $TITLE"
+          else
+            echo "::error::PR title must look like 'feat(hub): add X' or 'fix: Y' (got: $TITLE)"
+            echo "The release level comes from the label (major, minor, patch, no release), not the title."
+            exit 1
+          fi

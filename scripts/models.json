@@ -1,0 +1,31 @@
+{
+  "bart-large-mnli": {
+    "repo": "facebook/bart-large-mnli",
+    "revision": "d7645e127eaf1aefc7862fd59a17a5aa8558b8ce",
+    "size": "1.6 GB",
+    "task": "classify (/v1/model/classifier)",
+    "files": [
+      "config.json",
+      "merges.txt",
+      "model.safetensors",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "vocab.json"
+    ]
+  },
+  "qwen2.5-0.5b-instruct": {
+    "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "size": "1 GB",
+    "task": "generate (/v1/model/generative, chat)",
+    "files": [
+      "config.json",
+      "generation_config.json",
+      "merges.txt",
+      "model.safetensors",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "vocab.json"
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+name: Model Hub CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["hub/**", ".github/workflows/hub-ci.yml"]
+  pull_request:
+    paths: ["hub/**", ".github/workflows/hub-ci.yml"]
+  schedule:
+    - cron: "0 5 * * 1" # weekly: new CVEs appear without code changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: hub
+
+jobs:
+  test:
+    name: Lint and test (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+          cache-dependency-glob: hub/uv.lock
+      - name: Install dependencies (from lockfile)
+        run: uv sync --locked
+      - name: Lint (ruff, incl. bandit security rules)
+        run: uv run ruff check --output-format=github .
+      - name: Check formatting
+        run: uv run ruff format --check .
+      - name: Test (fails below 100% coverage)
+        run: uv run pytest --cov-report=xml
+
+  dependency-audit:
+    name: Audit Python dependencies (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Export locked dependencies with hashes
+        run: uv export --frozen --all-groups --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+      - name: Check against known vulnerabilities (PyPI advisory database)
+        run: uvx pip-audit==2.10.1 --strict --require-hashes --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  image-scan:
+    name: Build and scan Docker image (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t model-hub:ci .
+      - name: Scan OS and Python packages in the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: model-hub:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

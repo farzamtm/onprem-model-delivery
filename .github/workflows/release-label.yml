@@ -1,0 +1,43 @@
+name: Release label
+
+# Labels choose the release level of each project whose folder the PR changes
+# (ADR 0008): a general label (major, minor, patch, "no release") for all of them, or
+# a project label ("hub: patch", "inference: no release") that wins for its project.
+# This check fails until every changed project has exactly one level, and shows what
+# merging will release. Runs again when a label is added or removed. main isn't protected, so the check can't block a merge;
+# an unlabelled merge then fails the Release workflow visibly instead.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  release-label:
+    name: Release label and plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the release script
+        run: python3 -m unittest discover -s .github/scripts
+      - name: Check the label and show the plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          plan=$(python3 .github/scripts/release.py plan --pr "$PR" --repo "$GITHUB_REPOSITORY" --labels "$LABELS")
+          {
+            echo "### Merging this PR releases"
+            if [[ "$plan" == "[]" ]]; then
+              echo "nothing (label: no release)"
+            else
+              jq -r '.[] | "- **\(.component)** \(.old) → \(.new) (\(.level))"' <<<"$plan"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"

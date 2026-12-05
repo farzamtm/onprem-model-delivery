@@ -1,0 +1,11 @@
+.venv
+.ruff_cache
+.pytest_cache
+.coverage
+coverage.xml
+.env
+secrets
+models
+tests
+scripts
+**/__pycache__

@@ -1,0 +1,83 @@
+# Inference Server as it runs on the customer's server: the image holds no model; on
+# first start it downloads the Model Version from the Model Hub into the `models`
+# volume, later starts find it there and download nothing.
+#
+# Which Model Version: by default the one the Model Hub assigns to this customer
+# (`model-hub assign`). The server asks every INFERENCE_UPDATE_INTERVAL_SECONDS and
+# switches to a new one without downtime (Stage 3.5). Set INFERENCE_MODEL_VERSION to pin
+# one version instead; then nothing changes until someone changes the setting.
+#
+#   mkdir -p secrets && printf '%s' "<Customer Token>" > secrets/hub_token
+#   INFERENCE_API_KEY=... INFERENCE_HUB_URL=https://models.example.com docker compose up -d
+#
+# A language model instead of the classifier (Stage 3.5): INFERENCE_MODEL_NAME=qwen2.5-0.5b-instruct
+# (published on the Model Hub, see hub/README.md); the server then answers /v1/model/generative.
+#
+# For a local end-to-end run against the Model Hub from ../hub (plain http, same network):
+#   INFERENCE_HUB_URL=http://model-hub:8080 INFERENCE_HUB_ALLOW_HTTP=true \
+#     docker compose --profile local-hub up -d   (see scripts/e2e_task3.sh)
+services:
+  inference:
+    build: .
+    image: inference-server:dev
+    ports:
+      - "127.0.0.1:${INFERENCE_PORT:-8000}:8000"
+    environment:
+      INFERENCE_API_KEY: ${INFERENCE_API_KEY:?set INFERENCE_API_KEY (at least 32 characters)}
+      INFERENCE_HUB_URL: ${INFERENCE_HUB_URL:?set INFERENCE_HUB_URL, e.g. https://models.example.com}
+      INFERENCE_HUB_ALLOW_HTTP: ${INFERENCE_HUB_ALLOW_HTTP:-false}
+      INFERENCE_HUB_TOKEN_FILE: /run/secrets/hub_token
+      INFERENCE_MODEL_NAME: ${INFERENCE_MODEL_NAME:-bart-large-mnli}
+      INFERENCE_MODEL_VERSION: ${INFERENCE_MODEL_VERSION:-} # empty: follow the Assigned Version
+      INFERENCE_UPDATE_INTERVAL_SECONDS: ${INFERENCE_UPDATE_INTERVAL_SECONDS:-300}
+    secrets:
+      - hub_token
+    volumes:
+      - models:/models
+    # Failed health checks don't count during the start period, which must cover the first
+    # download: about model size / link speed plus a margin, e.g. 12 GB at 50 Mbit/s ≈ 32 min
+    # → 45m. The check itself (/ready) comes from the image.
+    healthcheck:
+      start_period: ${INFERENCE_START_PERIOD:-30m}
+    tmpfs:
+      - /tmp
+    read_only: true
+    # A tiny init as PID 1 forwards `docker stop` (SIGTERM) and reaps processes.
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      model-hub:
+        condition: service_healthy
+        required: false # only with --profile local-hub
+    # A failed download exits with 4 (worth retrying: the restart resumes) or 5 (needs a
+    # person, e.g. wrong Customer Token). Docker restarts both, waiting up to a minute in
+    # between, so a fixed token or a newly published Model Version is picked up by itself.
+    # A file failing its sha256 check is not downloaded again on restart (see README).
+    restart: unless-stopped
+
+  # Only for local runs: the Model Hub from ../hub, serving ../hub/data read-only.
+  model-hub:
+    profiles: [local-hub]
+    build: ../hub
+    image: model-hub:dev
+    user: "${HUB_UID:-10001}:${HUB_GID:-10001}"
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8080}:8080"
+    volumes:
+      - ${HUB_DATA_DIR:-../hub/data}/models:/data/models:ro
+      - ${HUB_DATA_DIR:-../hub/data}/tokens:/data/tokens:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+secrets:
+  hub_token:
+    file: ${INFERENCE_HUB_TOKEN_FILE:-./secrets/hub_token}
+
+volumes:
+  models:

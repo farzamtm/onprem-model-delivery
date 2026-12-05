@@ -1,0 +1,3 @@
+# Customer Token for docker compose (never commit) and locally downloaded models
+secrets/
+models/

@@ -1,0 +1,165 @@
+name: Publish image
+
+# Builds, scans and pushes one project's Docker image, built from its release tag
+# (`<component>-v<version>`, e.g. inference-server-v0.2.0): same code as the release;
+# the base image and OS security updates are as of the build.
+#
+# - Called by the Release workflow for every project a merged PR's label released.
+# - Can also be started by hand (Actions → Publish image → Run workflow) to publish
+#   the image of a release that has none, e.g. after a failed run.
+# - A published image tag is never overwritten, unless a manual run sets `overwrite`.
+#   A re-run of a release (`skip_published`) leaves an already published tag alone.
+# - Image names are the components in .github/scripts/release.py (PROJECTS).
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: "hub or inference"
+        required: true
+        type: string
+      version:
+        description: "release version, e.g. 0.2.0"
+        required: true
+        type: string
+      overwrite:
+        description: "replace an already published image tag"
+        required: false
+        type: boolean
+        default: false
+      skip_published:
+        description: "succeed without building if the tag is already published (re-run of a release)"
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Which project's image"
+        required: true
+        type: choice
+        options: [hub, inference]
+      version:
+        description: "Released version to publish, e.g. 0.2.0 (its tag must exist)"
+        required: true
+        type: string
+      overwrite:
+        description: "Replace the image if this version is already published (normally never)"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Build, scan and push ${{ inputs.project }} image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # Same lock for a release and a manual run of the same image, so they can't race.
+    concurrency:
+      group: release-publish-${{ inputs.project }}-${{ inputs.version }}
+      cancel-in-progress: false
+    steps:
+      - name: Read the project list from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts/release.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          path: config
+      - name: Resolve image name and release tag
+        id: meta
+        env:
+          PROJECT: ${{ inputs.project }}
+          VERSION: ${{ inputs.version }}
+          SCRIPT: config/.github/scripts/release.py
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! NAME=$(python3 "$SCRIPT" component --project "$PROJECT"); then
+            echo "::error::unknown project '$PROJECT' (see PROJECTS in .github/scripts/release.py)"; exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::version must look like 1.2.3 or 1.2.3-rc.1, got '$VERSION'"; exit 1
+          fi
+          TAG="$NAME-v$VERSION"
+          # The repository is private, so the tag is checked through the API with the job's token.
+          if ! out=$(gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" 2>&1); then
+            if [[ "$out" == *"HTTP 404"* ]]; then
+              echo "::error::release tag $TAG not found; is the version right?"
+            else
+              echo "::error::could not check release tag $TAG: $out"
+            fi
+            exit 1
+          fi
+          {
+            echo "dir=$PROJECT"
+            echo "tag=$TAG"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$NAME"
+            echo "version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Refuse to overwrite a published image
+        id: published
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          OVERWRITE: ${{ inputs.overwrite }}
+          SKIP_PUBLISHED: ${{ inputs.skip_published }}
+        run: |
+          if out=$(docker manifest inspect "$IMAGE:$VERSION" 2>&1); then
+            if [[ "$SKIP_PUBLISHED" == "true" ]]; then
+              echo "$IMAGE:$VERSION is already published; nothing to do"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            elif [[ "$OVERWRITE" == "true" ]]; then
+              echo "::warning::$IMAGE:$VERSION is already published; overwriting it as requested"
+            else
+              echo "::error::$IMAGE:$VERSION is already published; versions are never overwritten (a fix ships as a new release; a manual run can set 'overwrite')"
+              exit 1
+            fi
+          elif grep -qiE 'manifest unknown|no such manifest|name unknown|not found' <<<"$out"; then
+            echo "$IMAGE:$VERSION is not published yet"
+          else
+            echo "::error::could not check whether $IMAGE:$VERSION is published: $out"
+            exit 1
+          fi
+      - name: Check out the release tag
+        if: steps.published.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+          persist-credentials: false
+          path: src
+      - name: Build image
+        if: steps.published.outputs.skip != 'true'
+        working-directory: src/${{ steps.meta.outputs.dir }}
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          docker build \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$VERSION" .
+      - name: Scan image before publishing
+        if: steps.published.outputs.skip != 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Push to GitHub Container Registry
+        if: steps.published.outputs.skip != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker push "$IMAGE:$VERSION"

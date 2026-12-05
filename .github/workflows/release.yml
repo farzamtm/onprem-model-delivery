@@ -1,0 +1,148 @@
+name: Release
+
+# When a PR is merged, release every project whose folder it changed, at the level
+# its labels give that project: a general label (major, minor, patch, "no release")
+# or a project label ("hub: patch", "inference: minor") (ADR 0008):
+#
+#   1. bump the version in pyproject.toml, uv.lock, docs/openapi.json and add the PR
+#      to CHANGELOG.md, commit and tag (.github/scripts/release.py prepare)
+#   2. push the commit and tags to main, create the GitHub releases
+#   3. build, scan and push each released project's image (publish-image.yml)
+#
+# Safe to run again: a PR that is already released (its release commit is on main)
+# isn't bumped a second time; only missing GitHub releases and images are made.
+# A PR merged without the labels it needs fails this workflow, so it isn't missed:
+# fix the labels, then run this workflow by hand (Actions → Release → Run workflow) with
+# the PR number. "no release" releases nothing. Only PRs from branches of this
+# repository can release: a fork's token can't push.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of the merged PR to release (with its current label)"
+        required: true
+        type: number
+
+permissions: {}
+
+# Runs for the same PR wait for each other. Different PRs don't share a queue (GitHub
+# would cancel all but the newest waiting run); each push attempt starts from the
+# latest main instead, so two releases can't bump from the same version.
+concurrency:
+  group: release-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Bump, tag and create release
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the version commit and tags, create releases
+      pull-requests: read
+    outputs:
+      hub-version: ${{ steps.release.outputs.hub }}
+      inference-version: ${{ steps.release.outputs.inference }}
+    steps:
+      # Credentials stay in the checkout (unlike the other workflows): this job pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Bump, commit, tag and push
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          # Title and labels as they are now, so a manual run uses a corrected label.
+          info=$(gh pr view "$PR" --json mergedAt,title,labels)
+          if [[ $(jq -r '.mergedAt != null' <<<"$info") != "true" ]]; then
+            echo "::error::PR #$PR is not merged"; exit 1
+          fi
+          TITLE=$(jq -r .title <<<"$info")
+          LABELS=$(jq -r '.labels | map(.name) | join(",")' <<<"$info")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            # Start from the latest main every time: another release may have landed.
+            git fetch -q --tags --force origin main
+            git checkout -q --detach origin/main
+            if ! result=$(python3 .github/scripts/release.py prepare --pr "$PR" \
+                --repo "$GITHUB_REPOSITORY" --labels "$LABELS" --title "$TITLE"); then
+              echo "::error::PR #$PR was not released (see the error above). Once that is fixed, run the Release workflow by hand with PR $PR."
+              exit 1
+            fi
+            echo "$result" > "$RUNNER_TEMP/result.json"
+            tags=()
+            while IFS= read -r tag; do tags+=("$tag"); done \
+              < <(jq -r '.releases[] | "\(.component)-v\(.new)"' "$RUNNER_TEMP/result.json")
+            if [[ $(jq -r .recorded "$RUNNER_TEMP/result.json") == "true" ]]; then
+              echo "PR #$PR is already released (${tags[*]}); finishing missing steps only"
+              break
+            fi
+            if [[ ${#tags[@]} -eq 0 ]]; then
+              echo "PR #$PR is labelled 'no release'"
+              break
+            fi
+            if git push --atomic origin HEAD:main "${tags[@]}"; then
+              break
+            fi
+            for tag in "${tags[@]}"; do
+              if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+                echo "::error::tag $tag already exists on GitHub, but main's version is older. Check the tag and the versions in the files by hand."
+                exit 1
+              fi
+              git tag -d "$tag" >/dev/null
+            done
+            if [[ $attempt -eq 5 ]]; then
+              echo "::error::could not push the release commit: main kept moving (5 attempts)"
+              exit 1
+            fi
+            echo "main moved meanwhile; recomputing the release (attempt $attempt)"
+          done
+          jq -r '.releases[] | "\(.project)=\(.new)"' "$RUNNER_TEMP/result.json" >> "$GITHUB_OUTPUT"
+          jq -r '.releases[] | "\(.component) \(.old) → \(.new)"' "$RUNNER_TEMP/result.json"
+      - name: Create the GitHub releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          jq -c '.releases[]' "$RUNNER_TEMP/result.json" | while read -r r; do
+            project=$(jq -r .project <<<"$r"); component=$(jq -r .component <<<"$r"); version=$(jq -r .new <<<"$r")
+            tag="$component-v$version"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "release $tag exists already"; continue
+            fi
+            python3 .github/scripts/release.py notes --project "$project" --version "$version" > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" --verify-tag --title "$component: v$version" --notes-file "$RUNNER_TEMP/notes.md"
+          done
+
+  publish-hub-image:
+    name: Publish model-hub image
+    needs: release
+    if: needs.release.outputs.hub-version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      project: hub
+      version: ${{ needs.release.outputs.hub-version }}
+      skip_published: true
+
+  publish-inference-image:
+    name: Publish inference-server image
+    needs: release
+    if: needs.release.outputs.inference-version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      project: inference
+      version: ${{ needs.release.outputs.inference-version }}
+      skip_published: true

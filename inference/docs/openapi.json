@@ -1,0 +1,539 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Inference Server",
+    "summary": "Classifies text with a Model Version loaded from a local folder.",
+    "version": "0.7.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Health",
+        "description": "Liveness: the process is running. Needs no API Key.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Ready",
+        "description": "Readiness: 200 once the model is loaded and requests can be answered.",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Model still loading, or loading failed"
+          }
+        }
+      }
+    },
+    "/v1/model": {
+      "get": {
+        "tags": [
+          "model"
+        ],
+        "summary": "Model Info",
+        "description": "The Model Version this server uses, from its Manifest, and its loading status.",
+        "operationId": "model_info_v1_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key missing or wrong"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/model/classifier": {
+      "post": {
+        "tags": [
+          "classifier"
+        ],
+        "summary": "Classify",
+        "description": "Score every candidate label for every text (zero-shot classification).\n\nLimits (texts per request, characters per text, labels) are set with the\nINFERENCE_MAX_* settings; requests beyond them get 422.",
+        "operationId": "classify_v1_model_classifier_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassifyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key missing or wrong"
+          },
+          "503": {
+            "description": "Model still loading, loading failed, or busy with other requests for longer than INFERENCE_BUSY_TIMEOUT_SECONDS (then with Retry-After)"
+          },
+          "409": {
+            "description": "The Model Version is a language model; use /v1/model/generative"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/model/generative": {
+      "post": {
+        "tags": [
+          "generative"
+        ],
+        "summary": "Generate",
+        "description": "Write the assistant's next message in a chat (needs a language model).\n\nLimits (messages, characters per message, max_new_tokens) are set with the\nINFERENCE_MAX_* settings; requests beyond them get 422. One request at a time:\na long answer holds the model, so others wait up to INFERENCE_BUSY_TIMEOUT_SECONDS.",
+        "operationId": "generate_v1_model_generative_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key missing or wrong"
+          },
+          "503": {
+            "description": "Model still loading, loading failed, or busy with other requests for longer than INFERENCE_BUSY_TIMEOUT_SECONDS (then with Retry-After)"
+          },
+          "409": {
+            "description": "The Model Version is a classifier; use /v1/model/classifier"
+          },
+          "422": {
+            "description": "Outside the limits, or the chat doesn't fit the model's context"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ClassifyRequest": {
+        "properties": {
+          "texts": {
+            "items": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Texts",
+            "description": "Texts to classify"
+          },
+          "labels": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Labels",
+            "description": "Candidate labels; each text gets a score for every label"
+          },
+          "multi_label": {
+            "type": "boolean",
+            "title": "Multi Label",
+            "description": "false: scores of one text add up to 1 (exactly one label fits). true: each label is scored on its own (several may fit).",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "texts",
+          "labels"
+        ],
+        "title": "ClassifyRequest"
+      },
+      "ClassifyResponse": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TextResult"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "One entry per text, in request order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "results"
+        ],
+        "title": "ClassifyResponse"
+      },
+      "GenerateRequest": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageIn"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Messages",
+            "description": "The chat so far; the model writes the next assistant message"
+          },
+          "max_new_tokens": {
+            "type": "integer",
+            "maximum": 256.0,
+            "minimum": 1.0,
+            "title": "Max New Tokens",
+            "description": "Length limit of the answer in tokens",
+            "default": 256
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "description": "0: always the most likely answer (repeatable). Higher: more varied.",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "title": "GenerateRequest"
+      },
+      "GenerateResponse": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The assistant's answer"
+          },
+          "finish_reason": {
+            "type": "string",
+            "enum": [
+              "stop",
+              "length"
+            ],
+            "title": "Finish Reason",
+            "description": "stop: the model ended its answer; length: cut off at max_new_tokens"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "text",
+          "finish_reason",
+          "usage"
+        ],
+        "title": "GenerateResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "LabelScoreOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "score"
+        ],
+        "title": "LabelScoreOut"
+      },
+      "MessageIn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "MessageIn"
+      },
+      "ModelInfo": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "classify",
+                  "generate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task",
+            "description": "classify or generate, from the loaded model; null until it is loaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "created_at",
+          "files",
+          "total_bytes",
+          "status",
+          "task"
+        ],
+        "title": "ModelInfo"
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "loading",
+          "ready",
+          "failed"
+        ],
+        "title": "Status"
+      },
+      "TextResult": {
+        "properties": {
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/LabelScoreOut"
+            },
+            "type": "array",
+            "title": "Labels",
+            "description": "Every candidate label, best first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "labels"
+        ],
+        "title": "TextResult"
+      },
+      "Usage": {
+        "properties": {
+          "prompt_tokens": {
+            "type": "integer",
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "title": "Completion Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "Usage"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

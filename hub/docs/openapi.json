@@ -1,0 +1,572 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Model Hub",
+    "summary": "Private, token-protected Model Hub serving versioned ML models over one domain.",
+    "version": "0.5.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Health",
+        "description": "Liveness check. Needs no token.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "List Models",
+        "description": "Models this Customer Token may download.",
+        "operationId": "list_models_v1_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object",
+                  "title": "Response List Models V1 Models Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/models/{model}/versions": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "List Versions",
+        "description": "Published Model Versions of a model, oldest name first.",
+        "operationId": "list_versions_v1_models__model__versions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Versions V1 Models  Model  Versions Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          },
+          "403": {
+            "description": "The token is not allowed to use this model (also for unknown models)"
+          },
+          "404": {
+            "description": "Unknown Model Version, or file not in its Manifest"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models/{model}/{version}/manifest": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Get Manifest",
+        "description": "The Manifest of a Model Version: every file with its size and sha256.\n\nClients download the listed files and check each sha256.",
+        "operationId": "get_manifest_v1_models__model___version__manifest_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Manifest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          },
+          "403": {
+            "description": "The token is not allowed to use this model (also for unknown models)"
+          },
+          "404": {
+            "description": "Unknown Model Version, or file not in its Manifest"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models/{model}/assigned": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Get Assigned",
+        "description": "The Model Version this customer's Inference Servers should serve.\n\nSet per customer with `model-hub assign`; Inference Servers poll it and switch\nwhen it changes (assigning an older version rolls back). With nothing assigned,\n`version` is null and the Inference Server keeps the Model Version it has.",
+        "operationId": "get_assigned_v1_models__model__assigned_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Assigned Version, or nulls if none is assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignedVersion"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          },
+          "403": {
+            "description": "The token is not allowed to use this model (also for unknown models)"
+          },
+          "404": {
+            "description": "Unknown model (no published Model Version), or invalid name"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models/{model}/{version}/files/{path}": {
+      "head": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Get File",
+        "description": "Download one file of a Model Version (GET), or only its headers (HEAD).\n\nSupports `Range` to resume interrupted downloads. Headers carry the file's\nsha256 as `ETag` and `X-Checksum-Sha256`. Every download is written to the\naudit log.",
+        "operationId": "file_info",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file, streamed by the hub (never a redirect)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "Part of the file, for a `Range: bytes=start-end` request (resume)"
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          },
+          "403": {
+            "description": "The token is not allowed to use this model (also for unknown models)"
+          },
+          "404": {
+            "description": "Unknown Model Version, or file not in its Manifest"
+          },
+          "416": {
+            "description": "The requested range starts beyond the end of the file"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Get File",
+        "description": "Download one file of a Model Version (GET), or only its headers (HEAD).\n\nSupports `Range` to resume interrupted downloads. Headers carry the file's\nsha256 as `ETag` and `X-Checksum-Sha256`. Every download is written to the\naudit log.",
+        "operationId": "download_file",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file, streamed by the hub (never a redirect)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "Part of the file, for a `Range: bytes=start-end` request (resume)"
+          },
+          "401": {
+            "description": "Customer Token missing, unknown or revoked"
+          },
+          "403": {
+            "description": "The token is not allowed to use this model (also for unknown models)"
+          },
+          "404": {
+            "description": "Unknown Model Version, or file not in its Manifest"
+          },
+          "416": {
+            "description": "The requested range starts beyond the end of the file"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AssignedVersion": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "assigned_at"
+        ],
+        "title": "AssignedVersion",
+        "description": "The Assigned Version of a model for the caller's customer; nulls if none is assigned."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Manifest": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestFile"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "version",
+          "created_at",
+          "files"
+        ],
+        "title": "Manifest"
+      },
+      "ManifestFile": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "sha256"
+        ],
+        "title": "ManifestFile"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

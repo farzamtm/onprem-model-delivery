@@ -1,0 +1,25 @@
+# Local Model Hub. Models, tokens and Assigned Versions (tokens/assignments.json)
+# are mounted read-only from ./data (or $HUB_DATA_DIR);
+# publish models, manage tokens and assign versions with the model-hub CLI on the host.
+services:
+  model-hub:
+    build: .
+    image: model-hub:dev
+    # Run as the host user that owns ./data, so the private (0600) token file
+    # stays readable on Linux: HUB_UID=$(id -u) HUB_GID=$(id -g) docker compose up
+    user: "${HUB_UID:-10001}:${HUB_GID:-10001}"
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8080}:8080"
+    environment:
+      MODEL_HUB_API_DOCS: "true" # interactive docs at /docs locally; off in the image by default
+    volumes:
+      - ${HUB_DATA_DIR:-./data}/models:/data/models:ro
+      - ${HUB_DATA_DIR:-./data}/tokens:/data/tokens:ro
+    read_only: true
+    # A tiny init as PID 1 forwards `docker stop` (SIGTERM) and reaps processes.
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped

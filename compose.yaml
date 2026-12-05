@@ -1,0 +1,118 @@
+# The whole project locally with one command and nothing but Docker on the host:
+#
+#   docker compose up -d                 # prepare, build and start everything
+#   docker compose logs -f setup inference   # watch it; "model ready" means done
+#   docker compose exec inference cat /run/setup/api_key   # the API Key for requests
+#   docker compose down -v               # stop and delete everything, downloads included
+#
+# Three services, started in this order:
+#   setup       one-shot: downloads the model from Hugging Face, publishes it as Model
+#               Version v1, creates the Customer Token and API Key, assigns v1
+#               (scripts/docker_setup.py; skips what's done, so later starts take seconds)
+#   model-hub   the Model Hub, serving the published Model Version read-only
+#   inference   the Inference Server, downloading v1 from the Model Hub on first start
+#
+# The language model by default; the classifier instead:
+#   INFERENCE_MODEL_NAME=bart-large-mnli docker compose up -d
+#
+# `setup` is our side's preparation and exists only for local runs. On the customer's server
+# only the Inference Server runs (inference/compose.yaml, ADR 0004). ./demo.sh does the same
+# with uv on the host and adds update, rollback and chat.
+name: constrained-mlops
+
+# The model, in one place for setup and inference.
+x-model: &model ${INFERENCE_MODEL_NAME:-qwen2.5-0.5b-instruct}
+
+# The same hardening as in hub/compose.yaml and inference/compose.yaml, for every service.
+# init: a tiny init as PID 1 forwards `docker stop` (SIGTERM) and reaps processes.
+x-hardened: &hardened
+  read_only: true
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  setup:
+    build: ./hub
+    image: model-hub:dev
+    command: ["python", "/scripts/docker_setup.py"]
+    environment:
+      INFERENCE_MODEL_NAME: *model
+    volumes:
+      - data:/data
+      - ./scripts/docker_setup.py:/scripts/docker_setup.py:ro
+      - ./scripts/models.json:/scripts/models.json:ro
+    <<: *hardened
+    restart: "no"
+
+  model-hub:
+    build: ./hub
+    image: model-hub:dev
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8080}:8080"
+    volumes:
+      - type: volume
+        source: data
+        target: /data/models
+        read_only: true
+        volume: { subpath: models }
+      - type: volume
+        source: data
+        target: /data/tokens
+        read_only: true
+        volume: { subpath: tokens }
+    # The image checks every 30 s; check every second while starting so inference starts soon.
+    healthcheck:
+      start_period: 30s
+      start_interval: 1s
+    <<: *hardened
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  inference:
+    build: ./inference
+    image: inference-server:dev
+    # The API Key comes from the file setup wrote, so it's never in the host's environment.
+    command:
+      - inference-server
+      - serve
+      - --fetch
+      - --env-file
+      - /run/setup/inference.env
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    ports:
+      - "127.0.0.1:${INFERENCE_PORT:-8000}:8000"
+    environment:
+      INFERENCE_HUB_URL: http://model-hub:8080
+      INFERENCE_HUB_ALLOW_HTTP: "true" # plain http only on this local Docker network
+      INFERENCE_HUB_TOKEN_FILE: /run/setup/hub_token
+      INFERENCE_MODEL_NAME: *model
+      INFERENCE_UPDATE_INTERVAL_SECONDS: ${INFERENCE_UPDATE_INTERVAL_SECONDS:-10}
+    volumes:
+      - models:/models
+      # only the Customer Token and API Key, not the Model Hub's data
+      - type: volume
+        source: data
+        target: /run/setup
+        read_only: true
+        volume: { subpath: inference }
+    tmpfs:
+      - /tmp
+    <<: *hardened
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      model-hub:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data: # Model Hub data, downloads and the Inference Server's keys (owned by uid 10001)
+  models: # Model Versions the Inference Server downloaded
