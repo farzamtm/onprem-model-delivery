@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Portfolio project: deliver ML models to a customer's on-prem server whose firewall allows only the Docker registry and **one** of our domains. There is no production operation and no real customer; the customer setup and cloud hosting are a scenario and a concept. `README.md` is the landing page and explains how to run and use the project. All docs are in English; keep them that way.
 

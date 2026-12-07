@@ -1,6 +1,6 @@
-# CLAUDE.md: Model Hub (`hub/`)
+# AGENTS.md: Model Hub (`hub/`)
 
-The root `CLAUDE.md` holds the hard rules, the commit checks and the release labels. This file adds what you only learn by reading across files. Usage and API: `README.md`.
+The root `AGENTS.md` holds the hard rules, the commit checks and the release labels. This file adds what you only learn by reading across files. Usage and API: `README.md`.
 
 ## Rules the Inference Server copies
 

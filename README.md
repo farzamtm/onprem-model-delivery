@@ -571,7 +571,7 @@ inference/scripts/e2e_updates.sh /tmp/bart-large-mnli         # updates without 
 inference/scripts/e2e_generate.sh /tmp/qwen2.5-0.5b-instruct  # language model
 ```
 
-Releases, versions and rules for pull requests are in [CLAUDE.md](CLAUDE.md) and [ADR 0008](docs/adr/0008-release-level-from-pr-labels.md).
+Releases, versions and rules for pull requests are in [AGENTS.md](AGENTS.md) and [ADR 0008](docs/adr/0008-release-level-from-pr-labels.md).
 
 ## 10. Project structure and documentation
 

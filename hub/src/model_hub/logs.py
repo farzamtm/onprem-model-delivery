@@ -10,7 +10,7 @@
   to our lines.
 - The access log drops query strings: a careless caller might put a secret there.
 
-Never log secrets: Customer Tokens appear only by their id (tok_…); see CLAUDE.md.
+Never log secrets: Customer Tokens appear only by their id (tok_…); see AGENTS.md.
 The Inference Server has the same module (inference/src/inference_server/logs.py);
 keep them alike.
 """

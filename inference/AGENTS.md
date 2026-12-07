@@ -1,6 +1,6 @@
-# CLAUDE.md: Inference Server (`inference/`)
+# AGENTS.md: Inference Server (`inference/`)
 
-The root `CLAUDE.md` holds the hard rules (only the Model Hub, no redirects, offline serving, no customer texts in logs), the commit checks and the release labels. This file adds what you only learn by reading across files. Usage, settings and API: `README.md`.
+The root `AGENTS.md` holds the hard rules (only the Model Hub, no redirects, offline serving, no customer texts in logs), the commit checks and the release labels. This file adds what you only learn by reading across files. Usage, settings and API: `README.md`.
 
 ## Rules copied from the Model Hub
 
