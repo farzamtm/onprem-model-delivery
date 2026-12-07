@@ -12,10 +12,13 @@ COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.15-slim
-# Apply Debian security fixes that are newer than the base image.
+# Apply Debian security fixes that are newer than the base image. Remove pip: the
+# libraries come as a finished venv from the build stage, and pip's vendored copies
+# (msgpack, urllib3, setuptools) would only add code to the image and to the scan.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-cache-dir pip \
     && useradd --system --uid 10001 --no-create-home hub \
     && mkdir -p /data/models /data/tokens \
     && chown -R hub /data
