@@ -3,7 +3,7 @@
   "info": {
     "title": "Model Hub",
     "summary": "Private, token-protected Model Hub serving versioned ML models over one domain.",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "paths": {
     "/health": {

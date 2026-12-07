@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.1](https://github.com/farzamtm/onprem-model-delivery/compare/model-hub-v0.5.0...model-hub-v0.5.1) (2026-12-07)
+
+### Fixes
+
+* build(deps): Bump python from 3.12-slim to 3.15-slim in /hub ([#1](https://github.com/farzamtm/onprem-model-delivery/pull/1))
+
 ## 0.5.0 (2026-12-04)
 
 ### Features
