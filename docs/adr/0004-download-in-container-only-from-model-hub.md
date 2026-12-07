@@ -25,7 +25,7 @@ Files are downloaded into a hidden partial folder next to the model folder and r
 
 ## Consequences
 
-- The serving image contains an HTTP client (`httpx2`, already a dependency of the Hugging Face libraries). The rule "the Inference Server never goes online" in `CLAUDE.md` became "the Inference Server talks only to the Model Hub, and only to download".
+- The serving image contains an HTTP client (`httpx2`, already a dependency of the Hugging Face libraries). The rule "the Inference Server never goes online" in `AGENTS.md` became "the Inference Server talks only to the Model Hub, and only to download".
 - The volume must be writable by the container user (uid 10001); the root filesystem stays read-only.
 - The first start takes as long as the download (37–46 s for 1.6 GB on a local network, measured in four end-to-end runs of the download on first start). The healthcheck ignores failures for 30 minutes by default. A slower link or a larger model needs a longer start period, set per site with `INFERENCE_START_PERIOD` in compose (model size ÷ link speed, plus a margin).
 - Model Versions never change once published, so the folder `/models/<name>/<version>` is a safe cache key: a present, size-checked folder is never downloaded again.

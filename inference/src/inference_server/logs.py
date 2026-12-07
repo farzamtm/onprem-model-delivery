@@ -10,7 +10,7 @@
   to our lines.
 - The access log drops query strings: a careless caller might put a secret there.
 
-Never log request texts or secrets (API Key, Customer Token); see CLAUDE.md.
+Never log request texts or secrets (API Key, Customer Token); see AGENTS.md.
 The Model Hub has the same module (hub/src/model_hub/logs.py); keep them alike.
 """
 
