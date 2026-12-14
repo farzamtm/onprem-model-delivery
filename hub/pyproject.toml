@@ -1,6 +1,6 @@
 [project]
 name = "model-hub"
-version = "0.5.1"
+version = "0.6.0"
 description = "Private, token-protected Model Hub that serves versioned ML models over a single domain."
 readme = "README.md"
 requires-python = ">=3.12"

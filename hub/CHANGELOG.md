@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0](https://github.com/farzamtm/onprem-model-delivery/compare/model-hub-v0.5.1...model-hub-v0.6.0) (2026-12-14)
+
+### Features
+
+* build(deps): Bump the python group in /hub with 4 updates ([#5](https://github.com/farzamtm/onprem-model-delivery/pull/5))
+
 ## [0.5.1](https://github.com/farzamtm/onprem-model-delivery/compare/model-hub-v0.5.0...model-hub-v0.5.1) (2026-12-07)
 
 ### Fixes
