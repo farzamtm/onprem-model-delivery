@@ -608,3 +608,7 @@ Releases, versions and rules for pull requests are in [AGENTS.md](AGENTS.md) and
 | [docs/zero-downtime-updates.md](docs/zero-downtime-updates.md) | updates without downtime, language model |
 | [docs/overview.md](docs/overview.md) | full write-up: summary, options, trade-offs, several containers |
 | [hub/README.md](hub/README.md), [inference/README.md](inference/README.md) | all settings and details of both services |
+
+## License
+
+[MIT](LICENSE)
