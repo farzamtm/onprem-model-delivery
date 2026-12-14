@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 572" width="760" height="572" role="img" aria-label="The image ships only software; the model comes over one domain, outbound only">
+  <style>
+    svg { --bg:#ffffff; --ink:#0e0e0e; --quiet:#484745; --line:#bbbaaf; --tint:#f3f2ee;
+          --accent:#266dcc; --accent-soft:#e5edf9; --good:#169824; --good-soft:#e3f3e5;
+          --bad:#c93537; --bad-soft:#f8e7e7; --warn:#a15c00; --warn-soft:#fbefd9;
+          font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg:#1f1e1d; --ink:#f2f1ec; --quiet:#b8b6ad; --line:#6b6962; --tint:#2a2927;
+            --accent:#6ea6ee; --accent-soft:#1d2a3c; --good:#5cc06a; --good-soft:#1c3020;
+            --bad:#f07373; --bad-soft:#3a2020; --warn:#e5a54b; --warn-soft:#382a14; }
+    }
+    .bg { fill: var(--bg); }
+    .title { font-size: 15px; font-weight: 600; fill: var(--ink); }
+    .box { fill: none; stroke: var(--line); stroke-width: 1.25; }
+    .box.tint { fill: var(--tint); }
+    .box.accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+    .box.good { fill: var(--good-soft); stroke: var(--good); stroke-width: 2; }
+    .box.bad { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 2; }
+    .box.warn { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 2; }
+    .name { font-size: 15px; font-weight: 600; fill: var(--ink); text-anchor: middle; }
+    .note { font-size: 13px; fill: var(--quiet); text-anchor: middle; }
+    .name.start, .note.start, .group-name.start { text-anchor: start; }
+    .label { font-size: 11.5px; fill: var(--quiet); }
+    .label.strong { font-weight: 600; fill: var(--ink); }
+    .label.bad { fill: var(--bad); } .label.good { fill: var(--good); } .label.accent { fill: var(--accent); }
+    .label.bad.strong, .label.good.strong, .label.accent.strong { font-weight: 600; }
+    .item { font-size: 13px; fill: var(--ink); text-anchor: middle; }
+    rect.group { fill: none; stroke: var(--line); stroke-width: 1.25; }
+    rect.group.dashed { stroke-dasharray: 6 5; }
+    rect.group.tint { fill: var(--tint); stroke: none; }
+    .group-name { font-size: 14px; font-weight: 600; fill: var(--quiet); }
+    .group-name.accent { fill: var(--accent); }
+    .edge { fill: none; stroke: var(--line); stroke-width: 1.25; }
+    .edge.accent { stroke: var(--accent); stroke-width: 2; }
+    .edge.good { stroke: var(--good); stroke-width: 2; }
+    .edge.bad { stroke: var(--bad); stroke-width: 2; }
+    .edge.dashed { stroke-dasharray: 5 4; }
+    path.lifeline { fill: none; stroke: var(--line); stroke-width: 1.25; stroke-dasharray: 3 4; }
+    use.icon { color: var(--quiet); } use.icon.ink { color: var(--ink); } use.icon.accent { color: var(--accent); }
+    use.icon.good { color: var(--good); } use.icon.bad { color: var(--bad); } use.icon.warn { color: var(--warn); }
+    .head { fill: var(--line); } .head.accent { fill: var(--accent); }
+    .head.good { fill: var(--good); } .head.bad { fill: var(--bad); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="head accent" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="arrow-good" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="head good" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="head bad" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+  <rect class="bg" width="760" height="572"/>
+  <text class="title" x="24" y="34">The image ships only software; the model comes over one domain, outbound only</text>
+
+  <g class="group" id="ours">
+    <rect class="group" x="24" y="144" width="316" height="404" rx="8"/>
+    <text class="group-name start" x="40" y="172">Our side: one domain</text>
+  </g>
+  <g class="group" id="customer">
+    <rect class="group" x="440" y="144" width="296" height="404" rx="8"/>
+    <text class="group-name start" x="456" y="172">Customer's server (firewall)</text>
+  </g>
+
+  <g class="node" id="registry">
+    <rect class="box" x="568" y="56" width="152" height="56" rx="8"/>
+    <text class="name" x="644" y="80">Docker registry</text>
+    <text class="note" x="644" y="98">allowed by firewall</text>
+  </g>
+
+  <g class="node" id="team">
+    <rect class="box" x="72" y="188" width="252" height="48" rx="8"/>
+    <text class="name" x="198" y="217">ML team</text>
+  </g>
+  <g class="node" id="cli">
+    <rect class="box" x="72" y="268" width="252" height="56" rx="8"/>
+    <text class="name" x="198" y="292">model-hub CLI</text>
+    <text class="note" x="198" y="310">publish · token add · assign</text>
+  </g>
+  <g class="node" id="hub">
+    <rect class="box accent" x="72" y="356" width="252" height="56" rx="8"/>
+    <text class="name" x="198" y="380">Model Hub</text>
+    <text class="note" x="198" y="398">FastAPI, streams every file</text>
+  </g>
+  <g class="node" id="storage">
+    <rect class="box" x="72" y="444" width="252" height="88" rx="8"/>
+    <text class="name" x="198" y="468">Storage</text>
+    <text class="note" x="198" y="486">Model Versions + Manifest</text>
+    <text class="note" x="198" y="502">Customer Tokens (hashed)</text>
+    <text class="note" x="198" y="518">Assigned Versions</text>
+  </g>
+
+  <g class="node" id="apps">
+    <rect class="box" x="456" y="188" width="160" height="56" rx="8"/>
+    <text class="name" x="536" y="212">Customer apps</text>
+    <text class="note" x="536" y="230">classify · generate</text>
+  </g>
+  <g class="node" id="inference">
+    <rect class="box accent" x="456" y="356" width="264" height="56" rx="8"/>
+    <text class="name" x="588" y="380">Inference Server</text>
+    <text class="note" x="588" y="398">Docker image without model</text>
+  </g>
+  <g class="node" id="volume">
+    <rect class="box" x="456" y="444" width="264" height="56" rx="8"/>
+    <text class="name" x="588" y="468">Volume /models</text>
+    <text class="note" x="588" y="486">restart needs no network</text>
+  </g>
+
+  <g class="edges">
+    <path class="edge" id="e-team-cli" data-from="team" data-to="cli" d="M198 236V268" marker-end="url(#arrow)"/>
+    <path class="edge" id="e-cli-storage" data-from="cli" data-to="storage" d="M72 296H56V488H72" marker-end="url(#arrow)"/>
+    <path class="edge" id="e-hub-storage" data-from="hub" data-to="storage" d="M198 412V444" marker-end="url(#arrow)"/>
+    <path class="edge accent" id="e-inference-hub" data-from="inference" data-to="hub" d="M456 384H324" marker-end="url(#arrow-accent)"/>
+    <path class="edge" id="e-apps-inference" data-from="apps" data-to="inference" d="M536 244V356" marker-end="url(#arrow)"/>
+    <path class="edge dashed" id="e-registry-inference" data-from="registry" data-to="inference" d="M680 112V356" marker-end="url(#arrow)"/>
+    <path class="edge" id="e-inference-volume" data-from="inference" data-to="volume" d="M588 412V444" marker-end="url(#arrow)"/>
+  </g>
+  <text class="label" x="206" y="256">runs</text>
+  <text class="label" x="206" y="432">reads</text>
+  <text class="label" x="62" y="344">writes</text>
+  <text class="label accent strong" x="390" y="374" text-anchor="middle">HTTPS + token</text>
+  <text class="label accent" x="390" y="402" text-anchor="middle">outbound only</text>
+  <text class="label accent" x="390" y="416" text-anchor="middle">no redirects</text>
+  <text class="label" x="544" y="280">API Key</text>
+  <text class="label" x="672" y="318" text-anchor="end">image:</text>
+  <text class="label" x="672" y="332" text-anchor="end">software only</text>
+  <text class="label" x="596" y="432">keeps versions</text>
+</svg>
