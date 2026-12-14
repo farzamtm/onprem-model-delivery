@@ -1,5 +1,10 @@
 # On-Prem ML: deliver models over one domain, update without downtime
 
+[![Model Hub CI](https://github.com/farzamtm/onprem-model-delivery/actions/workflows/hub-ci.yml/badge.svg)](https://github.com/farzamtm/onprem-model-delivery/actions/workflows/hub-ci.yml)
+[![Inference Server CI](https://github.com/farzamtm/onprem-model-delivery/actions/workflows/inference-ci.yml/badge.svg)](https://github.com/farzamtm/onprem-model-delivery/actions/workflows/inference-ci.yml)
+![Coverage](https://img.shields.io/badge/coverage-100%25%20line%20%2B%20branch-brightgreen)
+![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+
 An ML model has to run on a customer's own server, and that server's firewall lets through only the Docker registry and **one** of our domains. No Hugging Face, no Blob Storage, no CDN. This project solves that by delivering the model separately from the software: a private **Model Hub** on our domain serves fixed Model Versions, and an **Inference Server** at the customer downloads its Model Version once, checks every file and serves predictions offline.
 
 > **Portfolio project.** There is no production operation and there are no real customers. The customer setup and the cloud hosting are a scenario and a concept; everything here runs and is tested locally.
@@ -11,6 +16,10 @@ An ML model has to run on a customer's own server, and that server's firewall le
 - **Image without model:** the Docker image holds only the software. The Inference Server downloads its Model Version on first start and keeps it on a volume; a restart needs no network.
 - **Zero-downtime switch:** the Model Hub assigns a Model Version per customer. The Inference Server notices, downloads the new version in the background and switches without dropping a request; a language model ships the same way.
 - **Tested:** both services are held at 100 % line and branch coverage, with end-to-end checks against real models in Docker.
+
+**Stack:** Python 3.12, FastAPI, Hugging Face Transformers (safetensors only), Docker Compose, uv, GitHub Actions (ruff, pytest, pip-audit, Trivy, label-driven releases with images on GHCR).
+
+**Design decisions** are recorded as ADRs in [docs/adr/](docs/adr/), for example why the Model Hub streams files itself instead of redirecting to Blob Storage ([0001](docs/adr/0001-own-model-hub-on-subdomain.md)), why checksums are checked on download but only sizes at startup ([0003](docs/adr/0003-size-check-at-startup-checksums-at-download.md)), and how the Inference Server switches Model Versions in-process ([0006](docs/adr/0006-inference-server-switches-model-versions-in-process.md)).
 
 **Where to read on**
 
